@@ -4,3 +4,5 @@ pillow
 scikit-image      # HOG feature
 open_clip_torch   # brings in torch, torchvision and the model downloader
 matplotlib        # analysis charts only (tile grids are drawn with Pillow)
+scikit-learn      # PCA and t-SNE maps
+umap-learn        # UMAP map (brings in numba and pynndescent)

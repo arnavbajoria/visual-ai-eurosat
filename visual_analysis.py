@@ -12,16 +12,23 @@ visual_analysis.py  -  Step 3: how well does each feature group tiles by land-us
      8/16/32 bins per channel, to separate "joint vs separate channels" from "bin width".
   5. Example tiles for the most-confused class pairs, so we look at real images before
      calling anything a finding.
+  6. Outliers from the CLIP neighbours: tiles whose neighbours are mostly another class
+     (possible label/boundary cases) and isolated tiles (nothing looks much like them).
+  7. 2D maps of the CLIP features: PCA, t-SNE and UMAP.
 
-Everything is written to outputs/analysis/ (CSV tables + PNG figures).
+Neighbour lists and map coordinates are cached in cache/neighbours/ and cache/maps/
+(the apps load them with get_neighbours() and get_map()). Tables and figures are written
+to outputs/analysis/.
 
 Usage (from the project folder, with the virtual environment active):
     python visual_analysis.py
     python visual_analysis.py --skip-resolution     # skip step 4
+    python visual_analysis.py --skip-maps           # skip step 7 (t-SNE takes minutes the first time)
     python visual_analysis.py --seed 1              # different random tie-breaking
 """
 
 import argparse
+import json
 import time
 
 import matplotlib
@@ -32,11 +39,14 @@ import numpy as np
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
-from config import CLASSES, FEATURES, OUTPUT_DIR
+from config import CACHE_DIR, CLASSES, FEATURES, OUTPUT_DIR
 from extract_features import (hist_concat, hist_joint, l2_normalise, load_feature,
-                              load_metadata, load_rgb)
+                              load_metadata, load_rgb, read_manifest)
 
 ANALYSIS_DIR = OUTPUT_DIR / "analysis"
+NEIGHBOUR_DIR = CACHE_DIR / "neighbours"
+MAP_DIR = CACHE_DIR / "maps"
+ANALYSIS_VERSION = 1      # bump if the neighbour or map code changes, so old caches are rebuilt
 K = 10                                                    # neighbours per tile
 COLOUR_FEATURES = ["avg_rgb", "hist_joint", "hist_concat"]
 
@@ -49,8 +59,10 @@ SHORT = {"HerbaceousVegetation": "HerbVegetation"}        # fits under a 128 px 
 
 # ---------------------------------------------------------------- 1. neighbours
 
-def top_k_neighbours(feats, metric, k=K, chunk=1000, seed=0):
+def top_k_neighbours(feats, metric, k=K, chunk=1000, seed=0, return_sims=False):
     """For every tile, the indices of its k most similar OTHER tiles, most similar first.
+    With return_sims=True, also their similarity values (cosine for cosine features;
+    minus the euclidean distance for euclidean ones, so bigger = more similar either way).
 
     Works on 1,000 query rows at a time: each slice is a 1,000 x 27,000 similarity table
     (~100 MB). We keep each row's best k and discard the rest.
@@ -69,6 +81,7 @@ def top_k_neighbours(feats, metric, k=K, chunk=1000, seed=0):
     cand = feats[order]
     cand_sq = (cand ** 2).sum(axis=1)                     # only used for euclidean
     out = np.empty((n, k), dtype=np.int32)
+    out_sim = np.empty((n, k), dtype=np.float64)
     for s in range(0, n, chunk):
         e = min(s + chunk, n)
         q = feats[s:e]
@@ -79,9 +92,204 @@ def top_k_neighbours(feats, metric, k=K, chunk=1000, seed=0):
             sims = -((q ** 2).sum(axis=1)[:, None] + cand_sq[None, :] - 2 * (q @ cand.T))
         sims[np.arange(e - s), column_of[s:e]] = -np.inf  # a tile is not its own neighbour
         top = np.argpartition(-sims, k, axis=1)[:, :k]     # the k best columns, in no order
-        best_first = np.argsort(-np.take_along_axis(sims, top, axis=1), axis=1, kind="stable")
+        top_sims = np.take_along_axis(sims, top, axis=1)
+        best_first = np.argsort(-top_sims, axis=1, kind="stable")
         out[s:e] = order[np.take_along_axis(top, best_first, axis=1)]   # columns -> tile numbers
-    return out
+        out_sim[s:e] = np.take_along_axis(top_sims, best_first, axis=1)
+    if not return_sims:
+        return out
+    if metric != "cosine":
+        out_sim = -np.sqrt(np.maximum(-out_sim, 0))       # -(squared distance) -> -distance
+    return out, out_sim.astype(np.float32)
+
+
+# ---------------------------------------------------------------- caching neighbours and maps
+
+def feature_stamp(name):
+    """Identifies the exact cached feature file a result is computed from. If the feature is
+    ever re-extracted its 'created' time changes, so results built on the old one are stale."""
+    entry = read_manifest().get(name)
+    if entry is None:
+        raise FileNotFoundError(f"'{name}' is not in the feature cache. Run:  python extract_features.py")
+    return {"feature": name, "rows": entry["shape"][0], "fingerprint": entry["fingerprint"],
+            "feature_version": entry["version"], "feature_created": entry["created"],
+            "analysis_version": ANALYSIS_VERSION}
+
+
+def cached_or_compute(folder, key, settings, compute):
+    """Load folder/<key>.npz if the manifest says it was made with exactly `settings`;
+    otherwise run compute() (returns a dict of arrays), save the result and record `settings`.
+    Same idea as the feature cache in extract_features.py. Returns (arrays, loaded_from_cache)."""
+    manifest_path = folder / "manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        manifest = {}                                     # missing or corrupt: trust nothing
+    path = folder / f"{key}.npz"
+    if manifest.get(key) == settings and path.exists():
+        try:
+            with np.load(path) as f:
+                arrays = {name: f[name] for name in f.files}
+            if all(len(a) == settings["rows"] for a in arrays.values()):
+                return arrays, True
+        except Exception:
+            pass                                          # unreadable file: rebuild it
+    arrays = compute()
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f"{key}.tmp.npz"
+    np.savez(tmp, **arrays)
+    tmp.replace(path)                                     # never leaves a half-written file
+    manifest[key] = settings
+    manifest_path.write_text(json.dumps(manifest, indent=2))
+    return arrays, False
+
+
+def get_neighbours(name, k=K, seed=0, folder=None):
+    """Top-k neighbours of every tile for one feature: loaded from cache/neighbours/ if still
+    valid, otherwise computed and cached. This is the function the apps use.
+      idx[i] = the k most similar other tiles to tile i, most similar first
+      sim[i] = their similarity to tile i (bigger = more similar; see top_k_neighbours)
+    Returns (idx, sim, loaded_from_cache)."""
+    metric = FEATURES[name]["metric"]
+    settings = {**feature_stamp(name), "metric": metric, "k": k, "seed": seed}
+
+    def compute():
+        idx, sim = top_k_neighbours(load_feature(name), metric, k=k, seed=seed, return_sims=True)
+        return {"idx": idx, "sim": sim}
+
+    arrays, cached = cached_or_compute(folder or NEIGHBOUR_DIR, f"{name}_k{k}_seed{seed}",
+                                       settings, compute)
+    return arrays["idx"], arrays["sim"], cached
+
+
+# ---------------------------------------------------------------- 2D maps
+
+# Settings for the 2D maps (explained in the README / report):
+#   PCA   - linear projection onto the 2 directions of greatest variance; no knobs.
+#   t-SNE - PCA to 50 numbers first (faster, less noise), perplexity 30 (roughly "how many
+#           neighbours each point attends to"), started from the PCA layout for stability.
+#   UMAP  - n_neighbors 15 (local detail vs global layout), min_dist 0.1 (how tightly points
+#           pack), cosine metric like everywhere else. Library defaults.
+MAP_SETTINGS = {
+    "pca": {"n_components": 2},
+    "tsne": {"pca_dims_first": 50, "perplexity": 30, "init": "pca", "learning_rate": "auto"},
+    # compatibility_layout=True pins umap-learn 0.6's current layout method; a future release
+    # changes the default and would otherwise silently give a different map.
+    # Measured 10 Dec: with a fixed seed UMAP repeats exactly, EXCEPT on the very first run after
+    # install (numba compiling its code fresh), which gave a different layout: only 29.5% of each
+    # tile's 10 map-neighbours were shared, though class structure was the same (77.5% vs 76.7%
+    # same-class map-neighbours). So the cached cache/maps/ file is the reference map.
+    "umap": {"n_neighbors": 15, "min_dist": 0.1, "metric": "cosine", "compatibility_layout": True},
+}
+
+
+def compute_map(method, feats, seed=0):
+    from sklearn.decomposition import PCA                # imported here: only the maps need it
+    s = MAP_SETTINGS[method]
+    if method == "pca":
+        return PCA(n_components=2, random_state=seed).fit_transform(feats)
+    if method == "tsne":
+        from sklearn.manifold import TSNE
+        reduced = PCA(n_components=s["pca_dims_first"], random_state=seed).fit_transform(feats)
+        return TSNE(n_components=2, perplexity=s["perplexity"], init=s["init"],
+                    learning_rate=s["learning_rate"], random_state=seed).fit_transform(reduced)
+    if method == "umap":
+        import umap
+        return umap.UMAP(n_neighbors=s["n_neighbors"], min_dist=s["min_dist"], metric=s["metric"],
+                         compatibility_layout=s["compatibility_layout"],
+                         random_state=seed).fit_transform(feats)
+    raise ValueError(f"unknown map method: {method}")
+
+
+def get_map(method, name="clip", seed=0, folder=None):
+    """2D coordinates (n x 2) of every tile: from cache/maps/ if still valid, else computed.
+    Returns (xy, loaded_from_cache)."""
+    settings = {**feature_stamp(name), "method": method, **MAP_SETTINGS[method], "seed": seed}
+    arrays, cached = cached_or_compute(
+        folder or MAP_DIR, f"{name}_{method}_seed{seed}", settings,
+        lambda: {"xy": compute_map(method, load_feature(name), seed).astype(np.float32)})
+    return arrays["xy"], cached
+
+
+def plot_map_by_class(xy, labels, title, caption, path):
+    """Ten small panels, one per class: that class in blue over all tiles in grey.
+    (Ten colours in one scatter cannot be told apart reliably.)"""
+    fig, axes = plt.subplots(2, 5, figsize=(15, 7.2), dpi=150)
+    for c, ax in enumerate(axes.flat):
+        mine = labels == c
+        ax.scatter(xy[~mine, 0], xy[~mine, 1], s=0.3, c="#d4d4d4", linewidths=0, rasterized=True)
+        ax.scatter(xy[mine, 0], xy[mine, 1], s=0.8, c=BLUE, linewidths=0, rasterized=True)
+        ax.set_title(f"{CLASSES[c]} ({mine.sum():,} tiles)", fontsize=9, loc="left")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_aspect("equal", adjustable="datalim")
+        for spine in ax.spines.values():
+            spine.set_color("#e5e5e5")
+    fig.suptitle(title, x=0.01, ha="left", fontsize=11)
+    fig.text(0.01, 0.012, caption, fontsize=8, color="#666666", va="bottom")
+    fig.tight_layout(rect=(0, 0.06, 1, 0.97))
+    fig.savefig(path)
+    plt.close(fig)
+
+
+# ---------------------------------------------------------------- outliers
+
+def label_outliers(meta, labels, idx, sim, max_same=4):
+    """Tiles with at most `max_same` of their k neighbours in their own class, i.e. whose
+    neighbours are mostly another class. Possible label or boundary cases, to be LOOKED AT."""
+    n, c = len(labels), len(CLASSES)
+    counts = (labels[idx][:, :, None] == np.arange(c)).sum(axis=1)    # n x 10: neighbours per class
+    same = counts[np.arange(n), labels]
+    other = counts.copy()
+    other[np.arange(n), labels] = -1                                  # ignore the tile's own class
+    df = pd.DataFrame({"id": meta["id"], "index": meta["index"], "class": meta["class"],
+                       "same_class_neighbours": same,
+                       "top_other_class": [CLASSES[j] for j in other.argmax(axis=1)],
+                       "top_other_count": other.max(axis=1),
+                       "mean_neighbour_similarity": sim.mean(axis=1).round(4)})
+    df = df[df["same_class_neighbours"] <= max_same]
+    return df.sort_values(["same_class_neighbours", "top_other_count", "mean_neighbour_similarity"],
+                          ascending=[True, False, False], kind="stable")
+
+
+def isolated_tiles(meta, labels, idx, sim, n=200):
+    """The n tiles whose MOST similar other tile is least similar: nothing looks much like them."""
+    nearest = sim[:, 0]
+    order = np.argsort(nearest, kind="stable")[:n]
+    return pd.DataFrame({"id": meta["id"].to_numpy()[order], "index": order,
+                         "class": meta["class"].to_numpy()[order],
+                         "nearest_similarity": nearest[order].round(4),
+                         "nearest_id": meta["id"].to_numpy()[idx[order, 0]],
+                         "nearest_class": [CLASSES[labels[j]] for j in idx[order, 0]]})
+
+
+def draw_neighbour_rows(meta, labels, queries, idx, sim, note, title, path, n_show=8, scale=2):
+    """One row per query tile: the tile, then its n_show nearest neighbours with class and
+    similarity. Blue border = same class as the query tile, orange = a different class."""
+    tile = 64 * scale
+    label_h, gap, margin, row_gap, title_h = 48, 20, 16, 10, 30
+    font = ImageFont.load_default(size=12)
+    width = margin * 2 + tile * (n_show + 1) + gap + 4 * n_show
+    canvas = Image.new("RGB", (width, title_h + len(queries) * (tile + label_h + row_gap)), "white")
+    d = ImageDraw.Draw(canvas)
+    d.text((margin, 8), title, fill=INK, font=font)
+    for r, q in enumerate(queries):
+        y, x = title_h + r * (tile + label_h + row_gap), margin
+        items = [(q, None)] + list(zip(idx[q, :n_show], sim[q, :n_show]))
+        for t, s in items:
+            cls = labels[t]
+            name = SHORT.get(CLASSES[cls], CLASSES[cls])
+            if s is None:                                  # the query tile itself
+                colour, lines = INK, [meta.loc[t, "id"], name, note(q)]
+            else:
+                colour, lines = (BLUE if cls == labels[q] else ORANGE), [name, f"sim {s:.2f}"]
+            img = Image.fromarray(load_rgb(meta.loc[t, "path"])).resize((tile, tile), Image.NEAREST)
+            d.rectangle([x - 3, y - 3, x + tile + 2, y + tile + 2], outline=colour, width=3)
+            canvas.paste(img, (x, y))
+            for i, line in enumerate(lines):
+                d.text((x, y + tile + 4 + 14 * i), line, fill=INK, font=font)
+            x += tile + (gap if s is None else 4)
+    canvas.save(path)
 
 
 # ---------------------------------------------------------------- 2 + 3. class statistics
@@ -284,7 +492,8 @@ def draw_confused_pairs(meta, labels, nbrs, pairs, feature, path, n_show=8, scal
 def main():
     ap = argparse.ArgumentParser(description="Per-class quality, confusion and histogram experiments.")
     ap.add_argument("--skip-resolution", action="store_true", help="skip the histogram experiment")
-    ap.add_argument("--seed", type=int, default=0, help="seed for random tie-breaking")
+    ap.add_argument("--skip-maps", action="store_true", help="skip the PCA / t-SNE / UMAP maps")
+    ap.add_argument("--seed", type=int, default=0, help="seed for random tie-breaking and the maps")
     args = ap.parse_args()
 
     ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
@@ -294,12 +503,13 @@ def main():
 
     # 1. neighbours for every feature
     print(f"Top-{K} neighbours of all {len(meta):,} tiles, per feature:")
-    nbrs, matrices = {}, {}
+    nbrs, sims, matrices = {}, {}, {}
     for name in FEATURES:
         start = time.time()
-        nbrs[name] = top_k_neighbours(load_feature(name), FEATURES[name]["metric"], seed=args.seed)
+        nbrs[name], sims[name], cached = get_neighbours(name, seed=args.seed)
         matrices[name] = neighbour_class_matrix(labels, nbrs[name])
-        print(f"  {name:12s} {same_class_share(labels, nbrs[name]):6.1%}   ({time.time() - start:.1f} s)")
+        how = "loaded from cache" if cached else "computed and cached"
+        print(f"  {name:12s} {same_class_share(labels, nbrs[name]):6.1%}   ({how}, {time.time() - start:.1f} s)")
 
     # 2. per-class same-class rate
     table = pd.DataFrame({name: {**{c: matrices[name][i, i] for i, c in enumerate(CLASSES)},
@@ -339,6 +549,73 @@ def main():
         records += draw_confused_pairs(meta, labels, nbrs[name], pairs, name,
                                        ANALYSIS_DIR / f"confused_pairs_{name}.png")
     pd.DataFrame(records).to_csv(ANALYSIS_DIR / "confused_pair_examples.csv", index=False)
+
+    # 6. outliers from the CLIP neighbours
+    idx, sim = nbrs["clip"], sims["clip"]
+    odd = label_outliers(meta, labels, idx, sim)
+    odd.to_csv(ANALYSIS_DIR / "outliers_neighbours_other_class.csv", index=False)
+    print(f"\nTiles whose CLIP neighbours are mostly another class (<= 4 of {K} same class): "
+          f"{len(odd):,} of {len(meta):,}")
+    print("  by class:", odd["class"].value_counts().reindex(CLASSES, fill_value=0).to_dict())
+    print("  with 0 same-class neighbours:", int((odd["same_class_neighbours"] == 0).sum()))
+    shown = odd.groupby("class", sort=False).head(2)                  # top 2 per class
+    shown = shown.iloc[np.argsort(shown["class"].map(CLASSES.index).to_numpy(), kind="stable")]
+    same_count = dict(zip(odd["index"], odd["same_class_neighbours"]))
+    draw_neighbour_rows(meta, labels, shown["index"].to_numpy(), idx, sim,
+                        lambda q: f"{same_count[q]}/{K} same class",
+                        "CLIP: tiles whose 10 nearest neighbours are mostly another class (top 2 per class). "
+                        "Possible label or boundary cases - look before concluding. "
+                        "Blue = same class as the tile, orange = different. Scores are relative.",
+                        ANALYSIS_DIR / "outliers_neighbours_other_class.png")
+    # The sheet above shows the most extreme cases (it favours dark, uniform tiles with very
+    # similar neighbours). This one shows TYPICAL cases: 20 drawn at random (seeded) from all of them.
+    typical = odd.sample(n=min(20, len(odd)), random_state=args.seed)
+    typical = typical.iloc[np.argsort(typical["class"].map(CLASSES.index).to_numpy(), kind="stable")]
+    draw_neighbour_rows(meta, labels, typical["index"].to_numpy(), idx, sim,
+                        lambda q: f"{same_count[q]}/{K} same class",
+                        f"CLIP: 20 tiles chosen at random (seed {args.seed}) from all {len(odd):,} whose 10 nearest "
+                        "neighbours are mostly another class - typical cases. "
+                        "Blue = same class as the tile, orange = different. Scores are relative.",
+                        ANALYSIS_DIR / "outliers_neighbours_other_class_random.png")
+    typical.to_csv(ANALYSIS_DIR / "outliers_neighbours_other_class_random.csv", index=False)
+
+    iso = isolated_tiles(meta, labels, idx, sim)
+    iso.to_csv(ANALYSIS_DIR / "outliers_isolated.csv", index=False)
+    pct = np.percentile(sim[:, 0], [0, 1, 5, 50, 95, 100])
+    print("\nCLIP similarity to each tile's nearest other tile, percentiles 0/1/5/50/95/100: "
+          + " / ".join(f"{p:.3f}" for p in pct))
+    print("  20 most isolated tiles by class:", iso.head(20)["class"].value_counts().to_dict())
+    draw_neighbour_rows(meta, labels, iso["index"].to_numpy()[:20], idx, sim,
+                        lambda q: f"nearest sim {sim[q, 0]:.2f}",
+                        "CLIP: the 20 most isolated tiles (lowest similarity to their nearest other tile), "
+                        "most isolated first. Blue = same class as the tile, orange = different. "
+                        "Scores are relative, not probabilities.",
+                        ANALYSIS_DIR / "outliers_isolated.png")
+
+    # 7. 2D maps of the CLIP features
+    if not args.skip_maps:
+        from sklearn.decomposition import PCA
+        var = PCA(n_components=2, random_state=args.seed).fit(load_feature("clip")).explained_variance_ratio_
+        warning = ("A 2D picture of 512-number CLIP vectors: it suggests structure but does not prove it. "
+                   "Confirm anything seen here by looking at the actual tiles.")
+        about = {
+            "pca": f"PCA: the 2 directions of greatest variance, keeping {var[0]:.1%} + {var[1]:.1%} "
+                   "of the total variation; the rest is dropped.",
+            "tsne": f"t-SNE (PCA to 50 numbers first, perplexity 30, seed {args.seed}): keeps local "
+                    "neighbourhoods; cluster sizes and gaps between clusters are NOT meaningful.",
+            "umap": f"UMAP (n_neighbors 15, min_dist 0.1, cosine, seed {args.seed}): keeps local "
+                    "neighbourhoods and some global layout; distances between clusters are only roughly meaningful.",
+        }
+        names = {"pca": "PCA", "tsne": "t-SNE", "umap": "UMAP"}
+        print()
+        for method in ["pca", "tsne", "umap"]:
+            start = time.time()
+            xy, cached = get_map(method, seed=args.seed)
+            plot_map_by_class(xy, labels, f"CLIP features, {names[method]} map: each panel shows one class "
+                              "(blue) among all 27,000 tiles (grey)", about[method] + "\n" + warning,
+                              ANALYSIS_DIR / f"map_clip_{method}.png")
+            how = "loaded from cache" if cached else "computed and cached"
+            print(f"Map {names[method]:5s}: {how} ({time.time() - start:.0f} s)")
 
     # 4. histogram resolution experiment
     if not args.skip_resolution:

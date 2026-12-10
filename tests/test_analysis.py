@@ -6,7 +6,9 @@ Run from the project folder:   python tests/test_analysis.py
 (Each test is a plain function with asserts, so pytest can also run it if installed.)
 """
 
+import json
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -105,6 +107,60 @@ def test_most_confused_pairs_toy():
     m[0, 6], m[6, 0], m[8, 3], m[2, 5], m[4, 7] = 0.20, 0.25, 0.10, 0.05, 0.04
     got = [(a, b) for a, b, _ in va.most_confused_pairs(m)]
     assert got == [(6, 0), (8, 3), (2, 5), (4, 7)], got   # (0,6) dropped: same pair as (6,0)
+
+
+def test_returned_similarities_are_correct():
+    """The similarity values handed to the apps equal a direct recomputation."""
+    for name in ["clip", "avg_rgb"]:
+        feats = ef.load_feature(name)
+        idx, sim = va.top_k_neighbours(feats, ef.FEATURES[name]["metric"], return_sims=True)
+        assert np.array_equal(idx, va.top_k_neighbours(feats, ef.FEATURES[name]["metric"]))
+        for q in QUERIES[:100]:
+            assert np.allclose(sim[q], similarity64(name, feats, q, idx[q]), atol=1e-5), f"{name}: tile {q}"
+
+
+def test_neighbour_cache():
+    """Cache round-trip, and rebuilds for: new seed, corrupt manifest, stale feature, broken file.
+    Uses a temporary folder, never the real cache/neighbours/."""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        key = "hist_concat_k10_seed0"
+        idx1, sim1, cached = va.get_neighbours("hist_concat", folder=folder)
+        assert not cached, "first call must compute"
+        assert np.array_equal(idx1, va.top_k_neighbours(ef.load_feature("hist_concat"), "cosine"))
+        idx2, sim2, cached = va.get_neighbours("hist_concat", folder=folder)
+        assert cached and np.array_equal(idx1, idx2) and np.array_equal(sim1, sim2), "second call must load"
+        assert not va.get_neighbours("hist_concat", seed=1, folder=folder)[2], "new seed must compute"
+        assert va.get_neighbours("hist_concat", folder=folder)[2], "seed 0 must still be cached"
+
+        (folder / "manifest.json").write_text("{not json")
+        assert not va.get_neighbours("hist_concat", folder=folder)[2], "corrupt manifest must rebuild"
+
+        manifest = json.loads((folder / "manifest.json").read_text())
+        manifest[key]["feature_created"] = "2000-01-01T00:00:00"     # as if the feature changed
+        (folder / "manifest.json").write_text(json.dumps(manifest))
+        assert not va.get_neighbours("hist_concat", folder=folder)[2], "stale feature must rebuild"
+
+        (folder / f"{key}.npz").write_bytes(b"not a numpy file")
+        idx3, _, cached = va.get_neighbours("hist_concat", folder=folder)
+        assert not cached and np.array_equal(idx1, idx3), "broken file must rebuild, same result"
+        assert not list(folder.glob("*.tmp.*")), "temporary files left behind"
+
+
+def test_outlier_tables_toy():
+    """4 tiles, 2 neighbours each. Tile 2 (class 1) has both neighbours in class 0."""
+    import pandas as pd
+    meta = pd.DataFrame({"id": ["A", "B", "C", "D"], "index": [0, 1, 2, 3],
+                         "class": ["AnnualCrop", "AnnualCrop", "Forest", "Forest"]})
+    labels = np.array([0, 0, 1, 1])
+    idx = np.array([[1, 2], [0, 3], [0, 1], [2, 0]])
+    sim = np.array([[0.9, 0.5], [0.9, 0.4], [0.6, 0.55], [0.8, 0.3]])
+    odd = va.label_outliers(meta, labels, idx, sim, max_same=0)
+    assert odd["id"].tolist() == ["C"] and odd["top_other_class"].item() == "AnnualCrop"
+    assert odd["top_other_count"].item() == 2
+    iso = va.isolated_tiles(meta, labels, idx, sim, n=2)
+    assert iso["id"].tolist() == ["C", "D"], iso      # nearest similarity 0.6 and 0.8
+    assert iso["nearest_id"].tolist() == ["A", "C"]
 
 
 if __name__ == "__main__":
