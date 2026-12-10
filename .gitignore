@@ -22,3 +22,6 @@ reference/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Personal handoff notes for Claude Code (not part of the submission)
+CLAUDE.md
