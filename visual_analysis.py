@@ -487,6 +487,41 @@ def draw_confused_pairs(meta, labels, nbrs, pairs, feature, path, n_show=8, scal
     return records
 
 
+FINDINGS_DIR = OUTPUT_DIR.parent / "findings"          # tracked by Git (outputs/ is not)
+SORTING_CSV = FINDINGS_DIR / "outlier_sorting_100.csv"
+VERDICTS = "mixed scene / looks mislabelled / unclear"
+
+
+def make_sorting_sheets(meta, labels, odd, idx, sim, n=100, per_sheet=20, seed=1):
+    """For Arnav's hand-sorting: n random outliers (seeded), drawn on numbered sheets, plus a CSV
+    with empty 'verdict' and 'notes' columns. Never overwrites an existing CSV (it holds verdicts)."""
+    if SORTING_CSV.exists():
+        print(f"{SORTING_CSV.relative_to(OUTPUT_DIR.parent)} already exists - not overwriting "
+              "(it may contain verdicts). Delete it by hand to regenerate.")
+        return
+    sample = odd.sample(n=min(n, len(odd)), random_state=seed).reset_index(drop=True)
+    sample.insert(0, "number", np.arange(1, len(sample) + 1))
+    sample.insert(1, "sheet", (sample["number"] - 1) // per_sheet + 1)
+    number_of = dict(zip(sample["index"], sample["number"]))
+    out_dir = OUTPUT_DIR / "sorting"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for sheet, part in sample.groupby("sheet"):
+        draw_neighbour_rows(
+            meta, labels, part["index"].to_numpy(), idx, sim,
+            lambda q: f"#{number_of[q]}  {(labels[idx[q]] == labels[q]).sum()}/{K} same",
+            f"Outlier sorting sheet {sheet}/{sample['sheet'].max()}: tiles #{part['number'].min()}-"
+            f"#{part['number'].max()} of {len(sample)} drawn at random (seed {seed}) from all {len(odd):,} "
+            f"CLIP outliers. Verdict per tile: {VERDICTS}. Blue = same class as the tile, orange = different.",
+            out_dir / f"sheet_{sheet}.png")
+    columns = ["number", "sheet", "id", "index", "class", "same_class_neighbours", "top_other_class"]
+    table = sample[columns].assign(verdict="", notes="")
+    FINDINGS_DIR.mkdir(exist_ok=True)
+    table.to_csv(SORTING_CSV, index=False)
+    print(f"Sorting sheets: {out_dir.relative_to(OUTPUT_DIR.parent)}/sheet_1..{sample['sheet'].max()}.png; "
+          f"CSV to fill in: {SORTING_CSV.relative_to(OUTPUT_DIR.parent)}")
+    print("  sample by class:", sample["class"].value_counts().to_dict())
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -494,12 +529,19 @@ def main():
     ap.add_argument("--skip-resolution", action="store_true", help="skip the histogram experiment")
     ap.add_argument("--skip-maps", action="store_true", help="skip the PCA / t-SNE / UMAP maps")
     ap.add_argument("--seed", type=int, default=0, help="seed for random tie-breaking and the maps")
+    ap.add_argument("--sorting-sheets", action="store_true",
+                    help="only make the 100-tile outlier sorting sheets + CSV (never overwrites the CSV)")
     args = ap.parse_args()
 
     ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
     meta = load_metadata()
     labels = meta["class_idx"].to_numpy()
     assert [CLASSES[i] for i in labels[[0, -1]]] == [meta["class"].iloc[0], meta["class"].iloc[-1]]
+
+    if args.sorting_sheets:
+        idx, sim, _ = get_neighbours("clip", seed=args.seed)
+        make_sorting_sheets(meta, labels, label_outliers(meta, labels, idx, sim), idx, sim)
+        return
 
     # 1. neighbours for every feature
     print(f"Top-{K} neighbours of all {len(meta):,} tiles, per feature:")
