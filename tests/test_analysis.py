@@ -40,7 +40,7 @@ def test_matches_part2_bruteforce():
     SIMILARITY VALUES of the 10 neighbours, not the tile numbers."""
     # Scores on these 1,000 queries with seed-0 tie-breaking (recomputed 10 Dec after the
     # tie-breaking fix; equal at 3 decimals to the values extract_features.py printed).
-    expected = {"clip": 0.8390, "avg_rgb": 0.5161, "hist_joint": 0.6423}
+    expected = {"clip": 0.8630, "avg_rgb": 0.5161, "hist_joint": 0.6423}   # clip: QuickGELU model (10 Dec; was 0.8390)
     for name, score in expected.items():
         feats = ef.load_feature(name)
         nbrs = va.top_k_neighbours(feats, ef.FEATURES[name]["metric"])

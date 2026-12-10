@@ -24,7 +24,10 @@ CLASSES = [
 
 # CLIP model: OpenAI's ViT-B/32 weights (the model used throughout the course),
 # loaded through OpenCLIP because it installs with plain pip.
-CLIP_MODEL = "ViT-B-32"
+# OpenAI's ViT-B/32 was trained with the QuickGELU activation. In open_clip the plain "ViT-B-32"
+# config uses ordinary GELU, so the OpenAI weights must be loaded as "ViT-B-32-quickgelu"
+# (fixed 10 Dec; the first cache used "ViT-B-32" and gave slightly different embeddings).
+CLIP_MODEL = "ViT-B-32-quickgelu"
 CLIP_PRETRAINED = "openai"
 
 # Every feature the project can extract.

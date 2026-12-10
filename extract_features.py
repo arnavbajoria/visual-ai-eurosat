@@ -174,6 +174,9 @@ def load_clip(device="auto", pretrained=CLIP_PRETRAINED):
     model, _, preprocess = open_clip.create_model_and_transforms(
         CLIP_MODEL, pretrained=pretrained, device=device)
     model.eval()
+    if pretrained == "openai":      # guard: OpenAI weights only behave as trained with QuickGELU
+        act = type(model.visual.transformer.resblocks[0].mlp.gelu).__name__
+        assert act == "QuickGELU", f"OpenAI CLIP weights loaded into a {act} network; use a -quickgelu model"
     tokenizer = open_clip.get_tokenizer(CLIP_MODEL)
     return model, preprocess, tokenizer, device
 
