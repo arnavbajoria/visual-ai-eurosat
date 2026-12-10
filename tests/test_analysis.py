@@ -22,19 +22,51 @@ LABELS = META["class_idx"].to_numpy()
 QUERIES = np.random.default_rng(0).choice(len(META), size=1000, replace=False)  # as quality_check
 
 
+def similarity64(name, feats, q, cands):
+    """Similarity of tile q to each tile in cands, in 64-bit numbers (same formula both sides)."""
+    a = feats[q].astype(np.float64)
+    b = feats[cands].astype(np.float64)
+    if ef.FEATURES[name]["metric"] == "cosine":
+        return b @ a
+    return -np.linalg.norm(b - a, axis=1)
+
+
 def test_matches_part2_bruteforce():
-    """Chunked top-k finds the same neighbours and scores as the Part 2 quality-check code."""
-    expected = {"clip": 0.839, "avg_rgb": 0.516, "hist_joint": 0.642}  # printed by extract_features.py
+    """Chunked top-k finds neighbours as similar as the Part 2 brute-force code finds.
+
+    Tied tiles may legitimately differ (ties are broken at random), so we compare the
+    SIMILARITY VALUES of the 10 neighbours, not the tile numbers."""
+    # Scores on these 1,000 queries with seed-0 tie-breaking (recomputed 10 Dec after the
+    # tie-breaking fix; equal at 3 decimals to the values extract_features.py printed).
+    expected = {"clip": 0.8390, "avg_rgb": 0.5161, "hist_joint": 0.6423}
     for name, score in expected.items():
         feats = ef.load_feature(name)
         nbrs = va.top_k_neighbours(feats, ef.FEATURES[name]["metric"])
         sims = ef.similarity_to(name, feats, QUERIES)
         sims[np.arange(len(QUERIES)), QUERIES] = -np.inf
         brute = np.argpartition(-sims, 10, axis=1)[:, :10]
-        same_sets = np.mean([set(a) == set(b) for a, b in zip(nbrs[QUERIES], brute)])
+        for r, q in enumerate(QUERIES):
+            mine = np.sort(similarity64(name, feats, q, nbrs[q]))
+            theirs = np.sort(similarity64(name, feats, q, brute[r]))
+            assert np.allclose(mine, theirs, atol=1e-5), f"{name}: tile {q} has a worse neighbour"
         new = (LABELS[nbrs[QUERIES]] == LABELS[QUERIES][:, None]).mean()
-        assert same_sets == 1.0, f"{name}: only {same_sets:.1%} identical neighbour sets"
-        assert round(new, 3) == score, f"{name}: score {new:.3f} != {score}"
+        assert round(new, 4) == score, f"{name}: score {new:.4f} != {score}"
+
+
+def test_ties_broken_randomly_not_by_row_order():
+    """1,000 identical vectors: every candidate ties. Rows 0-499 are class 0, 500-999 class 1
+    (sorted, like metadata.csv). Row-order tie-breaking would give one class ~100% same-class
+    neighbours and the other ~0%; random tie-breaking gives both about 50%."""
+    feats = np.ones((1000, 8), dtype=np.float32) / np.sqrt(8)
+    labels = np.repeat([0, 1], 500)
+    nbrs = va.top_k_neighbours(feats, "cosine", seed=0)
+    for c in (0, 1):
+        share = (labels[nbrs[labels == c]] == c).mean()
+        assert 0.4 < share < 0.6, f"class {c}: same-class share {share:.2f}, ties look row-ordered"
+    near_rows = np.abs(nbrs - np.arange(1000)[:, None]) <= 20
+    assert near_rows.mean() < 0.1, "neighbours are mostly nearby rows: ties follow file order"
+    assert np.array_equal(nbrs, va.top_k_neighbours(feats, "cosine", seed=0)), "same seed must repeat"
+    assert not np.array_equal(nbrs, va.top_k_neighbours(feats, "cosine", seed=1)), "seed has no effect"
 
 
 def test_no_self_and_best_first():

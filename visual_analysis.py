@@ -18,6 +18,7 @@ Everything is written to outputs/analysis/ (CSV tables + PNG figures).
 Usage (from the project folder, with the virtual environment active):
     python visual_analysis.py
     python visual_analysis.py --skip-resolution     # skip step 4
+    python visual_analysis.py --seed 1              # different random tie-breaking
 """
 
 import argparse
@@ -48,28 +49,38 @@ SHORT = {"HerbaceousVegetation": "HerbVegetation"}        # fits under a 128 px 
 
 # ---------------------------------------------------------------- 1. neighbours
 
-def top_k_neighbours(feats, metric, k=K, chunk=1000):
+def top_k_neighbours(feats, metric, k=K, chunk=1000, seed=0):
     """For every tile, the indices of its k most similar OTHER tiles, most similar first.
 
     Works on 1,000 query rows at a time: each slice is a 1,000 x 27,000 similarity table
-    (~100 MB). We keep each row's best k and discard the rest."""
+    (~100 MB). We keep each row's best k and discard the rest.
+
+    Ties: some tiles have exactly equal similarity (e.g. 553 SeaLake tiles whose pixels all fall
+    in ONE 8x8x8 colour bin). If ties were settled by file position, the class-sorted order of
+    metadata.csv would favour same-class tiles. So the candidates are first put in a fixed random
+    order (reproducible from `seed`); a tie is then settled by that random order instead."""
     # Euclidean uses 64-bit numbers: the |a|^2 + |b|^2 - 2a.b shortcut subtracts nearly equal
     # values for near-identical tiles, and 32-bit rounding then mis-orders close neighbours.
     feats = np.asarray(feats, dtype=np.float32 if metric == "cosine" else np.float64)
     n = len(feats)
+    order = np.random.default_rng(seed).permutation(n)   # column c holds tile order[c]
+    column_of = np.empty(n, dtype=np.int64)
+    column_of[order] = np.arange(n)                       # where each tile sits among the columns
+    cand = feats[order]
+    cand_sq = (cand ** 2).sum(axis=1)                     # only used for euclidean
     out = np.empty((n, k), dtype=np.int32)
-    sq = (feats ** 2).sum(axis=1)                         # only used for euclidean
     for s in range(0, n, chunk):
         e = min(s + chunk, n)
+        q = feats[s:e]
         if metric == "cosine":
-            sims = feats[s:e] @ feats.T                   # unit vectors: dot product = cosine
+            sims = q @ cand.T                             # unit vectors: dot product = cosine
         else:
             # squared distance |a-b|^2 = |a|^2 + |b|^2 - 2 a.b ; minus sign: bigger = more similar
-            sims = -(sq[s:e, None] + sq[None, :] - 2 * (feats[s:e] @ feats.T))
-        sims[np.arange(e - s), np.arange(s, e)] = -np.inf  # a tile is not its own neighbour
-        top = np.argpartition(-sims, k, axis=1)[:, :k]     # the k best, in no order
-        best_first = np.argsort(-np.take_along_axis(sims, top, axis=1), axis=1)
-        out[s:e] = np.take_along_axis(top, best_first, axis=1)
+            sims = -((q ** 2).sum(axis=1)[:, None] + cand_sq[None, :] - 2 * (q @ cand.T))
+        sims[np.arange(e - s), column_of[s:e]] = -np.inf  # a tile is not its own neighbour
+        top = np.argpartition(-sims, k, axis=1)[:, :k]     # the k best columns, in no order
+        best_first = np.argsort(-np.take_along_axis(sims, top, axis=1), axis=1, kind="stable")
+        out[s:e] = order[np.take_along_axis(top, best_first, axis=1)]   # columns -> tile numbers
     return out
 
 
@@ -150,7 +161,7 @@ def plot_resolution(df, path):
 
 # ---------------------------------------------------------------- 4. resolution experiment
 
-def resolution_experiment(meta, labels):
+def resolution_experiment(meta, labels, seed=0):
     variants = [("joint", 4), ("joint", 8), ("joint", 16),
                 ("concat", 8), ("concat", 16), ("concat", 32)]
     funcs = {"joint": hist_joint, "concat": hist_concat}
@@ -173,7 +184,7 @@ def resolution_experiment(meta, labels):
     rows = []
     for kind, b in variants:
         feats = l2_normalise(arrays.pop((kind, b)))       # pop: free memory as we go
-        nbrs = top_k_neighbours(feats, "cosine")
+        nbrs = top_k_neighbours(feats, "cosine", seed=seed)
         m = neighbour_class_matrix(labels, nbrs)
         rows.append({"kind": kind, "bins_per_channel": b, "bin_width": 256 // b,
                      "dims": dims[(kind, b)], "overall": same_class_share(labels, nbrs),
@@ -273,6 +284,7 @@ def draw_confused_pairs(meta, labels, nbrs, pairs, feature, path, n_show=8, scal
 def main():
     ap = argparse.ArgumentParser(description="Per-class quality, confusion and histogram experiments.")
     ap.add_argument("--skip-resolution", action="store_true", help="skip the histogram experiment")
+    ap.add_argument("--seed", type=int, default=0, help="seed for random tie-breaking")
     args = ap.parse_args()
 
     ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
@@ -285,7 +297,7 @@ def main():
     nbrs, matrices = {}, {}
     for name in FEATURES:
         start = time.time()
-        nbrs[name] = top_k_neighbours(load_feature(name), FEATURES[name]["metric"])
+        nbrs[name] = top_k_neighbours(load_feature(name), FEATURES[name]["metric"], seed=args.seed)
         matrices[name] = neighbour_class_matrix(labels, nbrs[name])
         print(f"  {name:12s} {same_class_share(labels, nbrs[name]):6.1%}   ({time.time() - start:.1f} s)")
 
@@ -331,7 +343,7 @@ def main():
     # 4. histogram resolution experiment
     if not args.skip_resolution:
         print("\nHistogram resolution experiment:")
-        res = resolution_experiment(meta, labels)
+        res = resolution_experiment(meta, labels, seed=args.seed)
         res.to_csv(ANALYSIS_DIR / "histogram_resolution.csv", index=False, float_format="%.4f")
         plot_resolution(res, ANALYSIS_DIR / "histogram_resolution.png")
 
