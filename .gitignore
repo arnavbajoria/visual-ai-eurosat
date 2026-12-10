@@ -1,0 +1,24 @@
+# Python virtual environment
+.venv/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+
+# Dataset, caches and model files (re-created by the scripts; not ours to redistribute)
+data/
+cache/
+*.npz
+*.pt
+*.pth
+
+# Generated outputs (keep the folder itself)
+outputs/*
+!outputs/.gitkeep
+
+# Course materials kept locally for reference only
+reference/
+
+# Operating system files
+.DS_Store
+Thumbs.db

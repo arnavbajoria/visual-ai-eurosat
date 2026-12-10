@@ -1,0 +1,5 @@
+numpy
+pandas
+pillow
+scikit-image      # HOG feature
+open_clip_torch   # brings in torch, torchvision and the model downloader
