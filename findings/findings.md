@@ -27,8 +27,17 @@ Observations drafted by Claude, reviewed by Arnav (10-11 Dec 2026). Numbers use 
 - ES08885 (HerbaceousVegetation): three offset blue, green and red dots, very likely a moving aircraft. Sentinel-2 records its colour bands at slightly different times, so a moving object appears as colour-separated copies (Heiselberg 2019, *Sensors* 19(13):2873). The closest tile CLIP finds for this aircraft tile is another aircraft tile, ES01412 (AnnualCrop), with the same streak over a field. The match is weak and one-way (similarity 0.874, low for CLIP; ES01412's own nearest neighbours are ordinary fields at about 0.92).
 - ES05501 (Forest): looks like striped rows (a possibly questionable label); its neighbours are AnnualCrop, PermanentCrop and Pasture.
 
-### Hypothesis (not yet a finding)
-Tiles whose CLIP neighbours disagree with their label fall into three groups: mixed scenes (about half), look-alike classes (about a quarter) and dark uniform tiles (about a quarter). Estimated by eye from 20 random outliers; a count of 100 tiles is planned.
+### Outlier groups: hypothesis and count
+**Hypothesis** (by eye, from 20 random outliers): tiles whose CLIP neighbours disagree with their label fall into three groups: mixed scenes (about half), look-alike classes (about a quarter) and dark uniform tiles (about a quarter).
+
+**Count** of 100 random outliers (tiles with at most 4 of 10 CLIP neighbours in their own class; 95% intervals in brackets): mixed scene 49 (39-59%), look-alike class 31 (23-41%), dark uniform 12 (7-20%), unclear 7, looks mislabelled 1 (ES23260, a River tile that looks like a road junction). Mixed scenes and look-alike classes match the hypothesis; dark uniform tiles are fewer than a quarter.
+
+The groups follow the classes:
+- Mixed scenes: 22 of the 25 River outliers and 23 of the 24 Highway outliers (45 of the 49 mixed scenes). The labelled feature is a thin line through other land.
+- Look-alike classes: 14 of the 17 PermanentCrop outliers and 7 of the 10 Pasture outliers (21 of the 31).
+- Dark uniform: 7 of the 9 HerbaceousVegetation outliers, plus 3 Pasture and 2 SeaLake. All 12 have Forest as their most common neighbour class, and all are low-contrast (contrast 3.1-10.6, vs a median of 17.7 for the other 88).
+
+**Method:** verdicts by Claude (claude.ai) from the sorting sheets; Arnav spot-checked 5 (#2, #9, #10, #17, #18) and agreed with all 5. Because the verdicts are AI-made and the hypothesis was also drafted by Claude, the count is not an independent human test. Table: `findings/outlier_sorting_100.csv`.
 
 ### A correction along the way
 The first CLIP features were built with the wrong activation function (GELU instead of the QuickGELU the OpenAI weights were trained with). After the fix, "a forest" finds 71 Forest tiles in the top 100 instead of 23, and CLIP's same-class score rose from 83.9% to 86.4%. Verified against OpenAI's original clip package: identical embeddings (cosine 1.00000 on 50 tiles).
