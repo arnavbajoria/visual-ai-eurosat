@@ -33,7 +33,7 @@ Observations drafted by Claude, reviewed by Arnav (10-11 Dec 2026). Numbers use 
 **Count** of 100 random outliers (tiles with at most 4 of 10 CLIP neighbours in their own class; 95% intervals in brackets): mixed scene 49 (39-59%), look-alike class 31 (23-41%), dark uniform 12 (7-20%), unclear 7, looks mislabelled 1 (ES23260, a River tile that looks like a road junction). Mixed scenes and look-alike classes match the hypothesis; dark uniform tiles are fewer than a quarter.
 
 The groups follow the classes:
-- Mixed scenes: 22 of the 25 River outliers and 23 of the 24 Highway outliers (45 of the 49 mixed scenes). The labelled feature is a thin line through other land.
+- Mixed scenes: 22 of the 25 River outliers and 23 of the 24 Highway outliers (45 of the 49 mixed scenes). The labelled feature is typically a thin line through other land.
 - Look-alike classes: 14 of the 17 PermanentCrop outliers and 7 of the 10 Pasture outliers (21 of the 31).
 - Dark uniform: 7 of the 9 HerbaceousVegetation outliers, plus 3 Pasture and 2 SeaLake. All 12 have Forest as their most common neighbour class, and all are low-contrast (contrast 3.1-10.6, vs a median of 17.7 for the other 88).
 
