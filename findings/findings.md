@@ -37,7 +37,7 @@ The groups follow the classes:
 - Look-alike classes: 14 of the 17 PermanentCrop outliers and 7 of the 10 Pasture outliers (21 of the 31).
 - Dark uniform: 7 of the 9 HerbaceousVegetation outliers, plus 3 Pasture and 2 SeaLake. All 12 have Forest as their most common neighbour class, and all are low-contrast (contrast 3.1-10.6, vs a median of 17.7 for the other 88).
 
-**Method:** verdicts by Claude (claude.ai) from the sorting sheets; Arnav spot-checked 5 (#2, #9, #10, #17, #18) and agreed with all 5. Because the verdicts are AI-made and the hypothesis was also drafted by Claude, the count is not an independent human test. Table: `findings/outlier_sorting_100.csv`.
+**Method:** verdicts by Claude (claude.ai) from the sorting sheets; Arnav spot-checked 10 (#2, #9, #10, #17, #18, #50, #51, #59, #64, #93) and agreed with all 10. Because the verdicts are AI-made and the hypothesis was also drafted by Claude, the count is not an independent human test. Table: `findings/outlier_sorting_100.csv`.
 
 ### A correction along the way
 The first CLIP features were built with the wrong activation function (GELU instead of the QuickGELU the OpenAI weights were trained with). After the fix, "a forest" finds 71 Forest tiles in the top 100 instead of 23, and CLIP's same-class score rose from 83.9% to 86.4%. Verified against OpenAI's original clip package: identical embeddings (cosine 1.00000 on 50 tiles).

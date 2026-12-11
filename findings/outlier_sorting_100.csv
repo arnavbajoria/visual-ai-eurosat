@@ -48,8 +48,8 @@ number,sheet,id,index,class,same_class_neighbours,top_other_class,verdict,notes
 47,3,ES10836,10835,Highway,2,PermanentCrop,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 48,3,ES10774,10773,Highway,3,Industrial,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 49,3,ES18391,18390,PermanentCrop,1,Industrial,unclear,verdict by Claude (claude.ai) from the sorting sheet
-50,3,ES17322,17321,PermanentCrop,2,HerbaceousVegetation,look-alike class,verdict by Claude (claude.ai) from the sorting sheet
-51,3,ES14156,14155,Pasture,0,Forest,dark uniform,verdict by Claude (claude.ai) from the sorting sheet
+50,3,ES17322,17321,PermanentCrop,2,HerbaceousVegetation,look-alike class,verdict by Claude (claude.ai) from the sorting sheet; spot-checked by Arnav: agreed
+51,3,ES14156,14155,Pasture,0,Forest,dark uniform,verdict by Claude (claude.ai) from the sorting sheet; spot-checked by Arnav: agreed
 52,3,ES08728,8727,HerbaceousVegetation,1,Forest,dark uniform,verdict by Claude (claude.ai) from the sorting sheet
 53,3,ES21708,21707,River,2,Forest,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 54,3,ES23408,23407,River,4,PermanentCrop,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
@@ -57,12 +57,12 @@ number,sheet,id,index,class,same_class_neighbours,top_other_class,verdict,notes
 56,3,ES16417,16416,PermanentCrop,3,HerbaceousVegetation,look-alike class,verdict by Claude (claude.ai) from the sorting sheet
 57,3,ES09301,9300,Highway,3,River,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 58,3,ES02635,2634,AnnualCrop,3,River,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
-59,3,ES09795,9794,Highway,3,AnnualCrop,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
+59,3,ES09795,9794,Highway,3,AnnualCrop,mixed scene,verdict by Claude (claude.ai) from the sorting sheet; spot-checked by Arnav: agreed
 60,3,ES22877,22876,River,4,AnnualCrop,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 61,4,ES10230,10229,Highway,3,Residential,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 62,4,ES21710,21709,River,3,AnnualCrop,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 63,4,ES09416,9415,Highway,3,River,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
-64,4,ES25042,25041,SeaLake,3,Forest,dark uniform,verdict by Claude (claude.ai) from the sorting sheet
+64,4,ES25042,25041,SeaLake,3,Forest,dark uniform,verdict by Claude (claude.ai) from the sorting sheet; spot-checked by Arnav: agreed
 65,4,ES24559,24558,SeaLake,1,Forest,dark uniform,verdict by Claude (claude.ai) from the sorting sheet
 66,4,ES16051,16050,PermanentCrop,4,Highway,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 67,4,ES07511,7510,HerbaceousVegetation,4,Forest,dark uniform,verdict by Claude (claude.ai) from the sorting sheet
@@ -91,7 +91,7 @@ number,sheet,id,index,class,same_class_neighbours,top_other_class,verdict,notes
 90,5,ES23142,23141,River,4,Pasture,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 91,5,ES22227,22226,River,3,HerbaceousVegetation,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 92,5,ES06497,6496,HerbaceousVegetation,0,Pasture,look-alike class,verdict by Claude (claude.ai) from the sorting sheet
-93,5,ES22727,22726,River,3,Pasture,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
+93,5,ES22727,22726,River,3,Pasture,mixed scene,verdict by Claude (claude.ai) from the sorting sheet; spot-checked by Arnav: agreed
 94,5,ES22306,22305,River,3,Highway,mixed scene,verdict by Claude (claude.ai) from the sorting sheet
 95,5,ES22168,22167,River,1,Pasture,unclear,verdict by Claude (claude.ai) from the sorting sheet
 96,5,ES14848,14847,Pasture,0,PermanentCrop,look-alike class,verdict by Claude (claude.ai) from the sorting sheet
