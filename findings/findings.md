@@ -21,6 +21,23 @@ Observations drafted by Claude, reviewed by Arnav (10-11 Dec 2026). Numbers use 
 - The text query "a river" also pulls in roads and highways, matching the River↔Highway confusion.
 - The UMAP layout groups water/forest, fields, built-up areas and linear features.
 
+### Hybrid weight w (greedy walks; drafted by Claude, reviewed by Arnav)
+Hybrid similarity = w × colour histogram + (1 − w) × CLIP. Greedy walks over 400 tiles: 3 random subsets × 10 start tiles (one per class) = 30 walks per w. Mean ± standard deviation:
+
+| w | Same-class steps | CLIP similarity per step | Colour similarity per step |
+|---|---|---|---|
+| 0 (CLIP only) | 68.9% ± 2.1 | 0.940 | 0.595 |
+| 0.25 | 68.6% ± 1.9 | 0.935 | 0.783 |
+| 0.5 | 66.3% ± 1.8 | 0.927 | 0.838 |
+| 0.75 | 61.1% ± 1.7 | 0.913 | 0.869 |
+| 1 (colour only) | 47.9% ± 1.8 | 0.881 | 0.883 |
+| random order | 9.8% | 0.812-0.820 | 0.350-0.385 |
+
+- w = 0.25 keeps almost all of CLIP's same-class steps (68.6% vs 68.9%) while colour similarity per step jumps from 0.595 to 0.783.
+- Past w = 0.5, same-class steps fall quickly.
+- Every w is far above random order on all three measures.
+- For w below 1, the seed-0 subset scores about 3 points lower than the other two. On average the subset matters more than the start tile (start tiles within a subset vary by about 1 point, standard deviation), but only 3 subsets were tested.
+
 ### Individual tiles
 - ES11865 (Industrial): storage tanks, but its CLIP neighbours are fields (AnnualCrop 6, PermanentCrop 4).
 - ES11830 (Industrial): a harbour; all 10 CLIP neighbours are River.
