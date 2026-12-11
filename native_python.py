@@ -12,6 +12,7 @@ Examples (from the project folder, with the virtual environment active):
     python native_python.py --ordering walk --feature hybrid --w 0.5 --query ES21560 --scan zigzag
     python native_python.py --ordering text --text "a river" --scan spiral
     python native_python.py --ordering layout --layout-method umap --n 900
+    python native_python.py --subset top --ordering text --text "a forest" --rows 10 --cols 10 --scan spiral
 """
 
 import argparse
@@ -32,6 +33,7 @@ EXAMPLES = """examples:
   python native_python.py --ordering walk --feature hybrid --w 0.5 --query ES21560 --scan zigzag
   python native_python.py --ordering text --text "a river" --scan spiral
   python native_python.py --ordering layout --layout-method umap --n 900
+  python native_python.py --subset top --ordering text --text "a forest" --rows 10 --cols 10 --scan spiral
 
 Similarity scores are relative (useful for ranking), not probabilities."""
 
@@ -52,9 +54,11 @@ def build_parser():
         epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
 
     s = p.add_argument_group("which tiles (subset)")
-    s.add_argument("--n", type=int, default=400, help="number of tiles (default 400)")
-    s.add_argument("--subset", choices=["stratified", "random", "first"], default="stratified",
-                   help="stratified = same number per class (default); random; first = dataset order")
+    s.add_argument("--n", type=int, default=None,
+                   help="number of tiles (default 400; with --subset top and both --rows/--cols: rows x cols)")
+    s.add_argument("--subset", choices=["stratified", "random", "first", "top"], default="stratified",
+                   help="stratified = same number per class (default); random; first = dataset order; "
+                        "top = the best tiles over ALL 27,000 for --query or --text (needs --ordering query or text)")
     s.add_argument("--classes", default=None,
                    help="only these classes, comma-separated, e.g. River,Highway (default: all 10)")
     s.add_argument("--seed", type=int, default=0, help="random seed for the subset and random order (default 0)")
@@ -141,8 +145,17 @@ def main(argv=None):
     notes = []
 
     # ---- check the options (each problem gets one clear sentence, exit code 2)
-    if args.n < 1:
+    top = args.subset == "top"
+    if args.n is not None and args.n < 1:
         parser.error("--n must be at least 1")
+    if top and args.ordering not in ("query", "text"):
+        parser.error("--subset top ranks tiles by --query or --text, so it needs --ordering query or text")
+    if args.n is not None:
+        n = args.n
+    elif top and args.rows is not None and args.cols is not None:
+        n = args.rows * args.cols
+    else:
+        n = 400
     if args.tile < 4:
         parser.error("--tile must be at least 4 pixels")
     if args.gap < 0:
@@ -171,15 +184,19 @@ def main(argv=None):
     if args.ordering == "layout" and args.scan != "raster":
         notes.append("--scan is ignored by --ordering layout (tiles are placed from the map)")
     arrangement = args.layout_method if args.ordering == "layout" else args.scan
-    out = Path(args.out) if args.out else gg.GRID_DIR / f"cli_{args.ordering}_{arrangement}.png"
+    name = f"cli_top_{args.ordering}" if top else f"cli_{args.ordering}"
+    out = Path(args.out) if args.out else gg.GRID_DIR / f"{name}_{arrangement}.png"
     if out.suffix.lower() not in (".png", ".jpg", ".jpeg"):
         parser.error(f"--out must end in .png or .jpg (got '{out.name}')")
 
-    # ---- the subset (+ the query tile, so it can sit first / be the walk's start)
     query = resolve_tile(args.query, parser) if args.query is not None else None
-    subset = gg.select_subset(args.n, args.subset, args.seed, classes)
-    if args.n > len(subset):
-        notes.append(f"only {len(subset)} tiles available with these classes (asked for {args.n})")
+    if top:
+        return run_top(args, parser, notes, query, n, classes, w, out)
+
+    # ---- the subset (+ the query tile, so it can sit first / be the walk's start)
+    subset = gg.select_subset(n, args.subset, args.seed, classes)
+    if n > len(subset):
+        notes.append(f"only {len(subset)} tiles available with these classes (asked for {n})")
     if query is not None and args.ordering in ("query", "walk") and query not in subset:
         subset, swapped = include_query(subset, query)
         meta = gg._meta()
@@ -204,6 +221,34 @@ def main(argv=None):
     print(f"{len(subset)} tiles ({args.subset}, seed {args.seed}), ordering {args.ordering}, "
           f"{'map ' + args.layout_method if args.ordering == 'layout' else 'scan ' + args.scan}, grid {rows} x {cols} -> {out} ({image.size[0]} x {image.size[1]} px, "
           f"{time.time() - start:.1f} s)")
+    return 0
+
+
+def run_top(args, parser, notes, query, n, classes, w, out):
+    """--subset top: the n best tiles over the whole dataset (or over --classes), in rank order
+    along the scan. All ranking happens in grid_generator.select_top / build_top_grid."""
+    meta = gg._meta()
+    pool = int(meta["class"].isin(classes).sum()) if classes else len(meta)
+    if n > pool:
+        parser.error(f"--n {n} is more than the {pool} tiles available to rank")
+    rows, cols = grid_shape(n, args.rows, args.cols, parser)
+    if rows * cols > n:
+        notes.append(f"showing the best {n} tiles; {rows * cols - n} cells stay empty")
+    for note in notes:
+        print(f"note: {note}")
+    start = time.time()
+    grid, order, _ = gg.build_top_grid(rows, cols, args.scan,
+                                       query=query if args.ordering == "query" else None,
+                                       text=args.text if args.ordering == "text" else None,
+                                       feature=args.feature, w=w, classes=classes, n=n)
+    image = gg.render_grid(grid, tile=args.tile, gap=args.gap)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    image.save(out)
+    by = f'text "{args.text}"' if args.ordering == "text" else f"query {meta.loc[query, 'id']} ({args.feature})"
+    counts = meta.loc[order, "class"].value_counts()
+    print(f"best {n} of {pool:,} tiles for {by}, scan {args.scan}, grid {rows} x {cols} -> {out} "
+          f"({image.size[0]} x {image.size[1]} px, {time.time() - start:.1f} s)")
+    print("classes: " + ", ".join(f"{c} {k}" for c, k in counts.items()))
     return 0
 
 

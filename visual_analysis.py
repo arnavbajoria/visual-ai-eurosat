@@ -267,7 +267,8 @@ def draw_neighbour_rows(meta, labels, queries, idx, sim, note, title, path, n_sh
     """One row per query tile: the tile, then its n_show nearest neighbours with class and
     similarity. Blue border = same class as the query tile, orange = a different class."""
     tile = 64 * scale
-    label_h, gap, margin, row_gap, title_h = 48, 20, 16, 10, 30
+    label_h, gap, margin, row_gap = 48, 20, 16, 10
+    title_h = 30 + 15 * title.count("\n")          # one extra text line per line break in the title
     font = ImageFont.load_default(size=12)
     width = margin * 2 + tile * (n_show + 1) + gap + 4 * n_show
     canvas = Image.new("RGB", (width, title_h + len(queries) * (tile + label_h + row_gap)), "white")
@@ -489,7 +490,7 @@ def draw_confused_pairs(meta, labels, nbrs, pairs, feature, path, n_show=8, scal
 
 FINDINGS_DIR = OUTPUT_DIR.parent / "findings"          # tracked by Git (outputs/ is not)
 SORTING_CSV = FINDINGS_DIR / "outlier_sorting_100.csv"
-VERDICTS = "mixed scene / looks mislabelled / unclear"
+VERDICTS = "mixed scene / look-alike class / dark uniform / looks mislabelled / unclear"
 
 
 def make_sorting_sheets(meta, labels, odd, idx, sim, n=100, per_sheet=20, seed=1):
@@ -511,7 +512,7 @@ def make_sorting_sheets(meta, labels, odd, idx, sim, n=100, per_sheet=20, seed=1
             lambda q: f"#{number_of[q]}  {(labels[idx[q]] == labels[q]).sum()}/{K} same",
             f"Outlier sorting sheet {sheet}/{sample['sheet'].max()}: tiles #{part['number'].min()}-"
             f"#{part['number'].max()} of {len(sample)} drawn at random (seed {seed}) from all {len(odd):,} "
-            f"CLIP outliers. Verdict per tile: {VERDICTS}. Blue = same class as the tile, orange = different.",
+            f"CLIP outliers. Blue = same class as the tile, orange = different.\nVerdict per tile: {VERDICTS}.",
             out_dir / f"sheet_{sheet}.png")
     columns = ["number", "sheet", "id", "index", "class", "same_class_neighbours", "top_other_class"]
     table = sample[columns].assign(verdict="", notes="")

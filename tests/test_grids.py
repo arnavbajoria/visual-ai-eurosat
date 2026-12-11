@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # the project fol
 import numpy as np
 
 import grid_generator as gg
+from config import FEATURE_DIR
 
 SIZES = [(1, 1), (1, 7), (7, 1), (2, 2), (3, 3), (4, 4), (5, 8), (8, 5), (20, 20), (13, 37)]
 
@@ -210,6 +211,59 @@ def test_render_grid_size_and_empty_cells():
     assert img.size == (3 * 33 - 1, 2 * 33 - 1)
     assert img.getpixel((2 * 33 + 5, 5)) == (255, 255, 255), "empty cell should stay background"
     assert gg.render_grid(grid, tile=64, gap=0).size == (192, 128)
+
+
+def test_top_n_over_all_tiles_matches_brute_force():
+    """select_top ranks the WHOLE dataset (or the chosen classes). Checked against numpy written
+    out by hand: text (CLIP), a cosine feature, avg_rgb (euclidean) and the z-scored hybrid."""
+    meta = gg._meta()
+    n_all = len(meta)
+    clip = np.load(FEATURE_DIR / "clip.npy").astype(np.float64)
+    q = int(meta.index[meta["id"] == "ES21560"][0])
+
+    # text: CLIP dot product with the wrapped text, best 50 of all 27,000
+    t = gg.text_embedding(gg.TEXT_TEMPLATE.format("a forest"))
+    order, scores = gg.select_top(50, text="a forest")
+    expected = np.argsort(-(clip @ t), kind="stable")[:50]
+    assert np.array_equal(order, expected), "text top-50 differs from brute force"
+    assert np.all(np.diff(scores) <= 0), "scores are not best-first"
+
+    # avg_rgb: smallest straight-line distance first; the query itself comes first
+    rgb = np.load(FEATURE_DIR / "avg_rgb.npy").astype(np.float64)
+    d = np.linalg.norm(rgb - rgb[q], axis=1)
+    d[q] = -1
+    order, _ = gg.select_top(40, query=q, feature="avg_rgb")
+    assert order[0] == q and np.array_equal(np.sort(order), np.sort(np.argsort(d, kind="stable")[:40]))
+
+    # ties: with hist_joint many tiles share the exact same vector; the query must still come first
+    hj = np.load(FEATURE_DIR / "hist_joint.npy")
+    _, first, group = np.unique(hj, axis=0, return_index=True, return_inverse=True)
+    tied = int(np.flatnonzero(first[group.ravel()] < np.arange(n_all))[0])    # has an identical EARLIER tile
+    assert gg.select_top(5, query=tied, feature="hist_joint")[0][0] == tied, "query tile not first on a tie"
+
+    # hybrid restricted to two classes: z-score each cosine over the pool (self excluded), then mix
+    classes = ["River", "Highway"]
+    pool = np.flatnonzero(meta["class"].isin(classes).to_numpy())
+    hist = np.load(FEATURE_DIR / f"{gg.HYBRID_HIST}.npy").astype(np.float64)
+    def z(v):
+        keep = pool != q
+        return (v - v[keep].mean()) / v[keep].std()
+    mix = 0.3 * z(hist[pool] @ hist[q]) + 0.7 * z(clip[pool] @ clip[q])
+    mix[pool == q] = np.inf
+    order, _ = gg.select_top(60, query=q, feature="hybrid", w=0.3, classes=classes)
+    assert np.array_equal(order, pool[np.argsort(-mix, kind="stable")[:60]]), "hybrid top-60 differs"
+    assert set(meta.loc[order, "class"]) <= set(classes), "tiles from other classes got in"
+
+    # build_top_grid keeps the rank order along the scan; bad input is refused
+    grid, order, _ = gg.build_top_grid(4, 5, "spiral", text="a forest")
+    assert [grid[r, c] for r, c in gg.scan_spiral(4, 5)] == list(order) and len(order) == 20
+    for bad in (dict(n=0, text="x"), dict(n=n_all + 1, text="x"), dict(n=5),
+                dict(n=5, text="x", query=q), dict(n=3001, text="x", classes=["SeaLake"])):
+        try:
+            gg.select_top(**bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"select_top accepted {bad}")
 
 
 if __name__ == "__main__":

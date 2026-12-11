@@ -182,6 +182,37 @@ def order_by_text(subset, text, template=TEXT_TEMPLATE):
     return subset[np.argsort(-s, kind="stable")]
 
 
+def select_top(n, query=None, text=None, feature="clip", w=0.5, classes=None, template=TEXT_TEMPLATE):
+    """Top-N over the WHOLE dataset: rank every tile (or every tile of `classes`) by similarity to a
+    query tile or to a text, and return the n best, best first, with their scores.
+    Give exactly one of `query` (tile index; uses `feature`) or `text` (always CLIP).
+    The query tile itself, if in the pool, comes first. Scores are relative, not probabilities."""
+    if (query is None) == (not text):
+        raise ValueError("give exactly one of query or text")
+    meta = _meta()
+    pool = np.arange(len(meta))
+    if classes:
+        pool = pool[meta["class"].isin(classes).to_numpy()]
+    if n < 1 or n > len(pool):
+        raise ValueError(f"n must be between 1 and {len(pool)} (got {n})")
+    if text:
+        scores = _features("clip")[pool].astype(np.float64) @ text_embedding(template.format(text))
+    else:
+        scores = similarity([query], pool, feature, w)[0]
+        scores[pool == query] = np.inf                    # the query tile always ranks first
+    best = np.argsort(-scores, kind="stable")[:n]
+    return pool[best], scores[best]
+
+
+def build_top_grid(rows, cols, scan="raster", query=None, text=None, feature="clip", w=0.5, classes=None,
+                   n=None):
+    """Grid of the n best tiles (default rows*cols) over the whole dataset, placed in rank order along `scan`.
+    The order is the ranking over ALL tiles (not re-ranked inside the chosen ones, which would
+    change for 'hybrid' because it z-scores over the tiles it compares). Returns (grid, order, scores)."""
+    order, scores = select_top(rows * cols if n is None else n, query, text, feature, w, classes)
+    return arrange(order, rows, cols, scan), order, scores
+
+
 def step_similarity(order, feature):
     """Average similarity between consecutive tiles of an ordering (how smooth a walk is)."""
     f = _features(feature)[np.asarray(order)].astype(np.float64)

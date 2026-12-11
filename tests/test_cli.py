@@ -136,6 +136,30 @@ def test_image_size():
     assert Image.open(path).size == (4 * 18 - 2, 3 * 18 - 2)
 
 
+def test_top_mode():
+    """--subset top: the best tiles over ALL 27,000, in rank order, same pixels as the core function."""
+    expect_error(["--subset", "top", "--ordering", "walk", "--query", "ES21560"], "needs --ordering query or text")
+    expect_error(["--subset", "top"], "needs --ordering query or text")
+    expect_error(["--subset", "top", "--ordering", "query"], "--query")
+    expect_error(["--subset", "top", "--ordering", "text", "--text", "x", "--n", "27001"], "more than", "27000")
+    expect_error(["--subset", "top", "--ordering", "text", "--text", "x", "--classes", "SeaLake",
+                  "--n", "3001"], "more than", "3000")
+
+    path = TMP / "top.png"
+    code, out, _ = run("--subset", "top", "--ordering", "text", "--text", "a forest", "--rows", "3",
+                       "--cols", "4", "--scan", "spiral", "--tile", "16", "--out", str(path))
+    assert code == 0 and "best 12 of 27,000" in out and "classes:" in out, out
+    grid, _, _ = gg.build_top_grid(3, 4, "spiral", text="a forest")
+    expected = np.asarray(gg.render_grid(grid, tile=16, gap=1))
+    assert np.array_equal(np.asarray(Image.open(path)), expected), "CLI image differs from build_top_grid"
+
+    code, out, _ = run("--subset", "top", "--ordering", "query", "--query", "es21560", "--n", "10",
+                       "--rows", "3", "--cols", "4", "--classes", "River,Highway", "--out", str(path))
+    assert code == 0 and "best 10 of 5,000" in out and "2 cells stay empty" in out, out   # 2,500 River + 2,500 Highway
+    shown = [part.split()[0] for part in out.split("classes: ")[1].split(",")]
+    assert set(shown) <= {"River", "Highway"}, f"other classes in the top: {shown}"
+
+
 if __name__ == "__main__":
     tests = [f for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for t in tests:
