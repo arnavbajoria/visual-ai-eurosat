@@ -18,6 +18,7 @@ from PIL import Image
 
 import grid_generator as gg
 import native_python as cli
+import visual_ai_core as core
 
 TMP = Path(tempfile.mkdtemp())
 
@@ -49,22 +50,22 @@ def test_help():
 
 
 def test_friendly_errors():
-    expect_error(["--ordering", "query"], "--query", "ES21560")
-    expect_error(["--ordering", "text"], "--text")
-    expect_error(["--ordering", "text", "--text", "   "], "--text")
+    expect_error(["--ordering", "query"], "query tile", "ES21560")
+    expect_error(["--ordering", "text"], "needs some text")
+    expect_error(["--ordering", "text", "--text", "   "], "needs some text")
     expect_error(["--ordering", "query", "--query", "ES99999"], "not a known tile id", "ES00001")
     expect_error(["--ordering", "query", "--query", "banana"], "not a known tile id")
     expect_error(["--ordering", "query", "--query", "27000"], "out of range")
     expect_error(["--feature", "hybrid", "--w", "1.5"], "between 0 and 1")
     expect_error(["--w", "-0.1", "--feature", "hybrid"], "between 0 and 1")
     expect_error(["--classes", "River,Rivers"], "unknown class", "Rivers", "SeaLake")
-    expect_error(["--n", "0"], "--n")
+    expect_error(["--n", "0"], "at least 1")
     expect_error(["--n", "400", "--rows", "10", "--cols", "10"], "too small")
-    expect_error(["--rows", "0"], "--rows")
+    expect_error(["--rows", "0"], "rows must be at least 1")
     expect_error(["--ordering", "walk", "--n", "3000"], "limited to 2500")
     expect_error(["--ordering", "layout", "--n", "3000"], "limited to 2500")
     expect_error(["--out", str(TMP / "grid.gif")], ".png or .jpg")
-    expect_error(["--tile", "2"], "--tile")
+    expect_error(["--tile", "2"], "tile size")
     expect_error(["--scan", "spirl"], "invalid choice", "spiral")          # argparse's own check
     expect_error(["--ordering", "similar"], "invalid choice")
     expect_error(["--n", "many"], "invalid int value")
@@ -80,8 +81,8 @@ def test_cli_image_equals_core_functions():
     subset = gg.select_subset(100, "stratified", 0)
     q = 21559
     if q not in subset:
-        subset, _ = cli.include_query(subset, q)
-    rows, cols = cli.grid_shape(len(subset), None, None, None)
+        subset, _ = core.include_query(subset, q)
+    rows, cols = core.grid_shape(len(subset))
     grid = gg.build_grid(subset, rows, cols, ordering="query", scan="spiral", query=q)
     assert np.array_equal(np.asarray(Image.open(path)), np.asarray(gg.render_grid(grid)))
 
@@ -98,7 +99,7 @@ def test_query_tile_swapped_into_subset_keeps_n():
     """The n = 401 case: 400 tiles on 20 x 20 with a query outside the subset must still fit."""
     subset = gg.select_subset(400, "stratified", 0)
     q = next(i for i in range(27000) if i not in subset)            # a tile not in the subset
-    new, swapped = cli.include_query(subset, q)
+    new, swapped = core.include_query(subset, q)
     cls = gg._meta()["class_idx"].to_numpy()
     assert len(new) == 400 and q in new and swapped not in new and len(np.unique(new)) == 400
     assert np.all(np.bincount(cls[new], minlength=10) == 40), "class balance must be kept"
@@ -114,10 +115,10 @@ def test_query_tile_swapped_into_subset_keeps_n():
 
 def test_default_grid_shape_fits():
     for n in [1, 2, 7, 50, 400, 401, 2500]:
-        rows, cols = cli.grid_shape(n, None, None, None)
+        rows, cols = core.grid_shape(n)
         assert rows * cols >= n and abs(rows - cols) <= 1, (n, rows, cols)
-    assert cli.grid_shape(400, 10, None, None) == (10, 40)
-    assert cli.grid_shape(400, None, 25, None) == (16, 25)
+    assert core.grid_shape(400, 10, None) == (10, 40)
+    assert core.grid_shape(400, None, 25) == (16, 25)
 
 
 def test_notes_for_ignored_options_and_output_folder():
@@ -125,7 +126,7 @@ def test_notes_for_ignored_options_and_output_folder():
     code, out, _ = run("--n", "30", "--ordering", "random", "--w", "0.3", "--text", "x",
                        "--query", "ES00001", "--out", str(path))
     assert code == 0 and path.exists()
-    for phrase in ["--w is ignored", "--text is ignored", "--query is ignored"]:
+    for phrase in ["w is ignored", "text is ignored", "query tile is ignored"]:
         assert phrase in out, f"missing note: {phrase}"
 
 
@@ -138,9 +139,9 @@ def test_image_size():
 
 def test_top_mode():
     """--subset top: the best tiles over ALL 27,000, in rank order, same pixels as the core function."""
-    expect_error(["--subset", "top", "--ordering", "walk", "--query", "ES21560"], "needs --ordering query or text")
-    expect_error(["--subset", "top"], "needs --ordering query or text")
-    expect_error(["--subset", "top", "--ordering", "query"], "--query")
+    expect_error(["--subset", "top", "--ordering", "walk", "--query", "ES21560"], "needs ordering query or text")
+    expect_error(["--subset", "top"], "needs ordering query or text")
+    expect_error(["--subset", "top", "--ordering", "query"], "query tile")
     expect_error(["--subset", "top", "--ordering", "text", "--text", "x", "--n", "27001"], "more than", "27000")
     expect_error(["--subset", "top", "--ordering", "text", "--text", "x", "--classes", "SeaLake",
                   "--n", "3001"], "more than", "3000")

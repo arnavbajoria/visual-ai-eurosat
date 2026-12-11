@@ -1,0 +1,11 @@
+# Streamlit settings for this project: local only, no usage statistics.
+[server]
+address = "localhost"
+port = 8501
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"   # hides the "Deploy" button (this app is local only)
