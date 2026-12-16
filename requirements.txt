@@ -8,3 +8,6 @@ scikit-learn      # PCA and t-SNE maps
 umap-learn        # UMAP map (brings in numba and pynndescent)
 gradio>=6,<7      # Gradio app (6.x API; the course demos used 4/5)
 streamlit         # Streamlit app
+tifffile          # reads the 13-band multispectral tiles (GeoTIFF)
+pyproj            # converts each tile's map coordinates to latitude/longitude
+rasterio          # reads GeoTIFF location tags (CRS + coordinates)
