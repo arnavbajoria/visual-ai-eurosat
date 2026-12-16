@@ -16,6 +16,9 @@ OUTPUT_DIR = PROJECT_DIR / "outputs"
 METADATA_CSV = PROJECT_DIR / "metadata.csv"
 THUMBS_NPY = CACHE_DIR / "thumbs_32.npy"
 MANIFEST_JSON = FEATURE_DIR / "manifest.json"
+MS_DIR = DATA_DIR / "raw_ms" / "EuroSAT_MS"           # 13-band tiles (optional download, see multispectral.py)
+LOCATIONS_CSV = PROJECT_DIR / "locations.csv"
+FALSE_THUMBS_NPY = CACHE_DIR / "thumbs_false_32.npy"
 
 CLASSES = [
     "AnnualCrop", "Forest", "HerbaceousVegetation", "Highway", "Industrial",
@@ -70,5 +73,21 @@ FEATURES = {
         "about": "512-number learned embedding from OpenAI CLIP (Lectures 4-6, Demos 04-07).",
     },
 }
+
+# Features that need the 13-band version of EuroSAT (built by multispectral.py). Kept in their own
+# list so that everything else still works without the extra 2 GB download.
+MS_FEATURES = {
+    "ndvi_hist": {
+        "label": "NDVI histogram (near-infrared)",
+        "metric": "cosine",
+        "about": "32-bin histogram of per-pixel NDVI = (B08 - B04) / (B08 + B04) over [-1, 1].",
+    },
+    "ms_stats": {
+        "label": "13-band means and spreads",
+        "metric": "euclidean",
+        "about": "26 numbers: mean and standard deviation of each of the 13 bands, each standardised.",
+    },
+}
+ALL_FEATURES = {**FEATURES, **MS_FEATURES}
 
 FEATURE_VERSION = 1  # bump if a feature's definition changes, so old caches are rebuilt

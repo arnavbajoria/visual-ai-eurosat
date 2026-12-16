@@ -35,7 +35,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from config import (CLIP_MODEL, CLIP_PRETRAINED, FEATURE_DIR, FEATURE_VERSION,
+from config import (ALL_FEATURES, CLIP_MODEL, CLIP_PRETRAINED, FEATURE_DIR, FEATURE_VERSION,
                     FEATURES, MANIFEST_JSON, METADATA_CSV, PROJECT_DIR)
 
 
@@ -234,13 +234,13 @@ def cache_is_valid(name, manifest, fingerprint, n, pretrained=CLIP_PRETRAINED):
 def save_feature(name, arr, manifest, fingerprint, extra=None):
     FEATURE_DIR.mkdir(parents=True, exist_ok=True)
     assert np.isfinite(arr).all(), f"{name}: contains NaN or infinite values"
-    if FEATURES[name]["metric"] == "cosine":
+    if ALL_FEATURES[name]["metric"] == "cosine":
         norms = np.linalg.norm(arr, axis=1)
         assert np.allclose(norms, 1, atol=1e-3), f"{name}: vectors are not unit length"
     tmp = FEATURE_DIR / f"{name}.tmp.npy"
     np.save(tmp, arr)
     tmp.replace(FEATURE_DIR / f"{name}.npy")                  # never leaves a half-written file
-    manifest[name] = {"shape": list(arr.shape), "metric": FEATURES[name]["metric"],
+    manifest[name] = {"shape": list(arr.shape), "metric": ALL_FEATURES[name]["metric"],
                       "fingerprint": fingerprint, "version": FEATURE_VERSION,
                       "created": datetime.now().isoformat(timespec="seconds"), **(extra or {})}
     MANIFEST_JSON.write_text(json.dumps(manifest, indent=2))

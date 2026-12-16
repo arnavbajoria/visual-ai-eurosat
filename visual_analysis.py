@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
-from config import CACHE_DIR, CLASSES, FEATURES, OUTPUT_DIR
+from config import ALL_FEATURES, CACHE_DIR, CLASSES, FEATURES, OUTPUT_DIR
 from extract_features import (hist_concat, hist_joint, l2_normalise, load_feature,
                               load_metadata, load_rgb, read_manifest)
 
@@ -150,7 +150,7 @@ def get_neighbours(name, k=K, seed=0, folder=None):
       idx[i] = the k most similar other tiles to tile i, most similar first
       sim[i] = their similarity to tile i (bigger = more similar; see top_k_neighbours)
     Returns (idx, sim, loaded_from_cache)."""
-    metric = FEATURES[name]["metric"]
+    metric = ALL_FEATURES[name]["metric"]
     settings = {**feature_stamp(name), "metric": metric, "k": k, "seed": seed}
 
     def compute():
