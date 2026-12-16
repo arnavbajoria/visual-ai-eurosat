@@ -1,19 +1,59 @@
-Observations drafted by Claude, reviewed by Arnav (10-11 Dec 2026). Numbers use the corrected CLIP model (ViT-B-32-quickgelu, OpenAI weights).
+Observations drafted by Claude, reviewed by Arnav (10-16 Dec 2026). Numbers use the corrected CLIP model (ViT-B-32-quickgelu, OpenAI weights).
 
 ### Features and similarity
 - **CLIP neighbours agree with the label far more often than colour or texture** (a nearest-neighbour check, not a trained classifier). Same-class share of each tile's 10 nearest neighbours, all 27,000 tiles (chance about 10%): CLIP 86.4%, colour histogram 3×32 68.2%, LBP 67.8%, joint histogram 8×8×8 63.0%, average colour 51.7%, HOG 43.0%, Excess Green 31.9%.
 - **Weakest classes for CLIP: Highway (70.0%) and River (73.2%)**, both classes where the labelled feature is a thin line. Their most common wrong neighbours are each other (River→Highway 9.7%, Highway→River 7.9%).
 - **Histogram bin width matters more than joint vs separate channels.** At equal bins per channel the joint histogram wins (4/8/16 bins: 53.4 / 63.0 / 70.0%) over separate channels (8/16/32: 60.9 / 66.8 / 68.2%). 3×32 beats 8×8×8 only because its bins are narrower. Note the joint histogram is far larger (4,096 vs 48 numbers at 16 bins), finer joint bins were not tested beyond 16, and not every class benefits (Industrial falls from 79.5% to 76.4% (joint, 4 → 16 bins per channel)).
 
+### Same-place effect (main finding; drafted by Claude, reviewed by Arnav)
+Part of every feature's same-class score comes from neighbours that are close on the ground. Ruling out tiles within 100 km lowers the colour histogram from 68.2% to 53.5% and the 13-band statistics from 83.9% to 72.2%, but CLIP only from 86.4% to 82.7%. Colour similarity partly measures *where* a tile is, not only *what* it shows. Shared light and season, or similar local landscapes, could both explain this; we did not separate them.
+
+Same-class share of the 10 nearest neighbours, all 27,000 tiles, with neighbours closer than each distance ruled out:
+
+| Feature | Any neighbour | Beyond 25 km | Beyond 100 km | Beyond 250 km |
+|---|---|---|---|---|
+| CLIP | 86.4% | 84.1% | 82.7% | 81.3% |
+| 13-band means and spreads | 83.9% | 76.7% | 72.2% | 69.3% |
+| LBP | 67.8% | 65.2% | 63.9% | 62.7% |
+| NDVI histogram | 65.4% | 62.2% | 60.4% | 58.9% |
+| Colour histogram 3×32 | 68.2% | 57.5% | 53.5% | 50.9% |
+| Joint histogram 8×8×8 | 63.0% | 55.6% | 52.1% | 49.4% |
+| Average colour | 51.7% | 44.4% | 41.8% | 40.0% |
+| HOG | 43.0% | 42.3% | 41.8% | 41.2% |
+| Excess Green | 31.9% | 30.2% | 29.2% | 28.2% |
+
+Table: `findings/same_place_effect.csv`.
+
 ### What the confusions look like (checked by eye)
 - Highway tiles where the road is a thin line in a tile that is mostly fields (e.g. ES11057).
 - Colour histograms match Highway to Residential by colour while ignoring layout (e.g. ES10486).
 - Dark water and dark forest were hard for us to tell apart by eye: ES24712 and ES26896 are SeaLake tiles whose 10 CLIP neighbours are all Forest; ES05001 (Forest) is a dark blue-green tile we could not distinguish from water.
-- Brown, dry-looking PermanentCrop / HerbaceousVegetation tiles get confused (a possible region or climate effect, not tested).
+- Brown, dry-looking PermanentCrop / HerbaceousVegetation tiles get confused (we tested whether this is a dry southern Europe effect: not supported, see "Region test" below).
 
 ### Maps (suggest structure; they do not prove it)
 - t-SNE: Highway and River (also PermanentCrop and Pasture) form a core cluster plus a scattered tail.
 - UMAP: SeaLake forms a long strand.
+
+### Region test: tested with a rule fixed in advance (commit 0fbe040), not supported
+**Hypothesis:** PermanentCrop and HerbaceousVegetation tiles are confused with each other because of dry southern Europe. **Rule, fixed before any result:** within each class, compare tiles south and north of 45°N; supported only if *both* classes are more confused in the south, with both 95% intervals above zero.
+
+South minus north, in percentage points: the share of a tile's 10 colour-histogram neighbours that belong to the other class (95% interval from resampling 1°×1° map squares):
+
+| Cutoff | HerbaceousVegetation → PermanentCrop | PermanentCrop → HerbaceousVegetation |
+|---|---|---|
+| **45°N (main)** | +6.6 (0.9 to 13.3) | -4.0 (-9.9 to 1.0) |
+| 43°N | +5.9 (0.4 to 12.3) | +1.4 (-4.3 to 6.2) |
+| 47°N | +6.6 (0.8 to 13.3) | -3.5 (-9.3 to 1.6) |
+| 45°N, no neighbours within 100 km | +2.9 (-9.3 to 17.4) | -3.6 (-13.2 to 5.0) |
+
+Only HerbaceousVegetation is more confused in the south, and that is no longer clear once nearby tiles are ruled out. The plot against latitude shows no steady trend (`findings/region_test.png`).
+
+Limitations:
+- Latitude is only a stand-in for dryness.
+- The northern comparison group for PermanentCrop is thin: 683 of 2,500 tiles, 68% of them in just 5 map squares, and only 30 tiles north of 50°N.
+- The intervals are wide, so this does not prove that there is no effect.
+
+**Untested lead:** in an exploratory check of all 10 classes, Highway, Residential and River tiles had more neighbours from other classes in the south. This was not the question we fixed in advance and would need its own test. All numbers: `findings/region_test.csv`.
 
 ### Grids
 - The spiral moves cell by cell; the clipped Hilbert curve jumps on a 6×9 grid (bottom row).
