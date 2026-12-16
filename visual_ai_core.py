@@ -39,6 +39,32 @@ COLOUR_CHOICES = ["rgb", "false"] if HAS_FALSE_COLOUR else ["rgb"]
 MS_COMPLETE = HAS_FALSE_COLOUR and len(EXTRA_FEATURES) == len(MS_FEATURES)
 MS_NOTE = ("NDVI, the 13-band feature and false colour need the optional 13-band data (2 GB): "
            "follow the steps at the top of multispectral.py, then restart.")
+
+# ---- plain names and one-line help, shared by both apps
+FEATURE_LABELS = {"clip": "CLIP (learned)", "hist_concat": "Colour histogram", "hist_joint": "Joint colour histogram",
+                  "avg_rgb": "Average colour", "lbp": "Texture (LBP)", "hog": "Edges (HOG)",
+                  "veg_index": "Greenness (RGB only)", "ndvi_hist": "NDVI (near-infrared)",
+                  "ms_stats": "13-band statistics", "hybrid": "Colour + CLIP mix"}
+ORDERING_LABELS = {"query": "Most similar to a tile", "walk": "Similarity walk", "text": "Match a text",
+                   "layout": "2D map", "original": "Dataset order", "random": "Random"}
+ORDERING_HELP = {"query": "The query tile comes first, then the tiles most like it.",
+                 "walk": "Start at the query tile and always step to the most similar unused tile.",
+                 "text": "CLIP ranks the tiles by how well they match your words.",
+                 "layout": "Each tile sits near its place on a 2D map of CLIP (the scan is not used).",
+                 "original": "The order of the dataset, class by class.",
+                 "random": "Shuffled with the seed below."}
+SCAN_LABELS = {"raster": "Rows, left to right", "zigzag": "Zigzag", "spiral": "Spiral from the centre",
+               "hilbert": "Hilbert curve"}
+SUBSET_LABELS = {"stratified": "Same number per class", "random": "Random", "first": "First in the dataset",
+                 "top": "Best matches from all 27,000"}
+SHORT_CLASS = {"AnnualCrop": "Ann. crop", "HerbaceousVegetation": "Herb. veg.", "PermanentCrop": "Perm. crop",
+               "SeaLake": "Sea/lake"}                     # for small labels; other classes keep their name
+COLOUR_LABELS = {"rgb": "True colour", "false": "False colour"}
+COLOUR_HELP = "False colour shows near-infrared as red: plants look red, water looks dark."
+INTRO = ("27,000 satellite tiles of Europe in 10 land-use classes. Choose **which tile comes first** (the order) and "
+         "**how the order fills the grid** (the scan), then click any tile to see what it resembles.")
+INK, ACCENT, PANEL, LINE = "#1b2622", "#1f6b4f", "#f2f5f3", "#d5ddd9"      # the shared look (also .streamlit/config.toml)
+
 FAR_KM = 100                                             # the "ignore nearby tiles" switch
 SUBSETS = ["stratified", "random", "first", "top"]
 LAYOUT_METHODS = ["umap", "pca"]
@@ -310,6 +336,11 @@ def neighbours(i, feature="clip", w=0.5, k=K, far=False):
              "same_class": meta.loc[t, "class"] == own, "similarity": round(float(v), 4),
              "km": None if km is None else round(float(km[t]))}
             for r, (t, v) in enumerate(zip(idx, sim))]
+
+
+def neighbour_caption(nb):
+    """Short label under a neighbour's picture: rank, class, and ✗ if it is another class."""
+    return f"{nb['rank']} {SHORT_CLASS.get(nb['class'], nb['class'])}{'' if nb['same_class'] else ' ✗'}"
 
 
 def neighbour_table(nbs):
