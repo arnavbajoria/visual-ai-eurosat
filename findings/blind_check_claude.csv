@@ -1,0 +1,16 @@
+number,id,class,verdict
+1,ES16263,PermanentCrop,mixed scene
+2,ES22121,River,mixed scene
+3,ES22434,River,mixed scene
+4,ES23025,River,mixed scene
+5,ES09002,Highway,mixed scene
+6,ES25580,SeaLake,look-alike class
+7,ES10128,Highway,mixed scene
+8,ES07009,HerbaceousVegetation,look-alike class
+9,ES14870,Pasture,look-alike class
+10,ES23325,River,mixed scene
+11,ES16102,PermanentCrop,look-alike class
+12,ES22902,River,mixed scene
+13,ES20191,Residential,look-alike class
+14,ES09441,Highway,mixed scene
+15,ES21830,River,look-alike class

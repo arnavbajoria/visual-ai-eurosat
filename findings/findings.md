@@ -134,6 +134,8 @@ The groups follow the classes:
 
 **Method:** verdicts by Claude (claude.ai) from the sorting sheets; Arnav spot-checked 10 (#2, #9, #10, #17, #18, #50, #51, #59, #64, #93) and agreed with all 10. Because the verdicts are AI-made and the hypothesis was also drafted by Claude, the count is not an independent human test. Table: `findings/outlier_sorting_100.csv`.
 
+**Blind check (seed 3):** Arnav and Claude (claude.ai) separately judged 15 fresh random outliers. 14 of 15 verdicts agree (93%, 95% interval 70% to 99%; Cohen's kappa 0.86). The one difference is ES16102 (PermanentCrop): mixed scene (Arnav), look-alike class (Claude). A first attempt (seed 2) was spoiled, because Arnav saw Claude's verdicts before judging, and was discarded. In the second, Claude's verdicts were sealed with a SHA-256 hash before the reveal (the hash was posted in the claude.ai chat before Claude's list was revealed); Arnav's were written before the reveal but reported after it. Only mixed scene and look-alike class occurred, so the check says nothing about "dark uniform" or "looks mislabelled".
+
 ### A correction along the way
 The first CLIP features were built with the wrong activation function (GELU instead of the QuickGELU the OpenAI weights were trained with). After the fix, "a forest" finds 71 Forest tiles in the top 100 instead of 23, and CLIP's same-class score rose from 83.9% to 86.4%. Verified against OpenAI's original clip package: identical embeddings (cosine 1.00000 on 50 tiles).
 
