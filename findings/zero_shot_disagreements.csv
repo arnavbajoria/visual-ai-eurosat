@@ -1,0 +1,13 @@
+id,label,zero_shot,cosine_label,cosine_zero_shot
+ES15016,Pasture,AnnualCrop,0.3281,0.3306
+ES15268,Pasture,AnnualCrop,0.3219,0.3223
+ES15696,Pasture,AnnualCrop,0.3218,0.3284
+ES16032,PermanentCrop,AnnualCrop,0.3161,0.3417
+ES16084,PermanentCrop,AnnualCrop,0.3204,0.3479
+ES16196,PermanentCrop,AnnualCrop,0.2947,0.3219
+ES22702,River,AnnualCrop,0.2601,0.3234
+ES23062,River,AnnualCrop,0.3171,0.3374
+ES23782,River,AnnualCrop,0.3095,0.3222
+ES22880,River,Industrial,0.2857,0.3074
+ES23092,River,Industrial,0.2786,0.3282
+ES23299,River,Industrial,0.2510,0.2884

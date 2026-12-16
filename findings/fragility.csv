@@ -1,0 +1,37 @@
+version,score,A_all_resaved,B_query_resaved
+original,neighbours: avg_rgb,0.47770,0.51637
+original,neighbours: hist_joint,0.55654,0.62570
+original,neighbours: hist_concat,0.58241,0.68320
+original,neighbours: lbp,0.62670,0.67717
+original,neighbours: hog,0.38231,0.43170
+original,neighbours: veg_index,0.30478,0.31861
+original,neighbours: clip,0.81587,0.86230
+original,zero-shot: satellite,0.42870,
+original,zero-shot: aerial,0.44889,
+original,zero-shot: photo,0.43056,
+original,zero-shot: ensemble,0.46926,
+original,zero-shot: openai,0.45407,
+JPEG 95,neighbours: avg_rgb,0.47789,0.51674
+JPEG 95,neighbours: hist_joint,0.55944,0.62337
+JPEG 95,neighbours: hist_concat,0.58720,0.67213
+JPEG 95,neighbours: lbp,0.62272,0.62126
+JPEG 95,neighbours: hog,0.40152,0.40989
+JPEG 95,neighbours: veg_index,0.30930,0.30963
+JPEG 95,neighbours: clip,0.77689,0.79937
+JPEG 95,zero-shot: satellite,0.31519,
+JPEG 95,zero-shot: aerial,0.36833,
+JPEG 95,zero-shot: photo,0.34889,
+JPEG 95,zero-shot: ensemble,0.35926,
+JPEG 95,zero-shot: openai,0.38056,
+JPEG 75,neighbours: avg_rgb,0.47931,0.51448
+JPEG 75,neighbours: hist_joint,0.56093,0.61631
+JPEG 75,neighbours: hist_concat,0.59165,0.65372
+JPEG 75,neighbours: lbp,0.59615,0.49156
+JPEG 75,neighbours: hog,0.28769,0.34306
+JPEG 75,neighbours: veg_index,0.31859,0.30504
+JPEG 75,neighbours: clip,0.73259,0.64554
+JPEG 75,zero-shot: satellite,0.25870,
+JPEG 75,zero-shot: aerial,0.29722,
+JPEG 75,zero-shot: photo,0.30389,
+JPEG 75,zero-shot: ensemble,0.31167,
+JPEG 75,zero-shot: openai,0.30481,

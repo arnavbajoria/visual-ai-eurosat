@@ -56,6 +56,43 @@ Limitations:
 
 **Untested lead:** in an exploratory check of all 10 classes, Highway, Residential and River tiles had more neighbours from other classes in the south. This was not the question we fixed in advance and would need its own test. All numbers: `findings/region_test.csv`.
 
+### Zero-shot labelling: CLIP sees the classes but our sentences miss them (drafted by Claude, reviewed by Arnav)
+We gave each tile the class whose sentence was closest in CLIP. The class words and prompts were fixed before the first run (commit 59e3989), and every variant is reported.
+
+| Variant | Accuracy |
+|---|---|
+| "a satellite photo of …" (main) | 43.2% |
+| "an aerial photo of …" | 44.8% |
+| "a photo of …" | 43.1% |
+| Average of the three | 46.9% |
+| OpenAI's published prompts | 46.2% |
+| Always guessing the largest class | 11.1% |
+
+- With the main wording, zero-shot almost never answers HerbaceousVegetation (0.1% of all guesses) and rarely River (0.9%) or PermanentCrop (1.2%). "Farm fields with annual crops" and "industrial buildings" act as attractor sentences: together they take 53% of all guesses.
+- CLIP's image neighbours separate the same classes well: 70% (Highway) to 98% (Forest) of neighbours share the tile's class (`findings/zero_shot_vs_neighbours.png`). Our reading: CLIP's image space knows these landscapes, but the sentences we tried are poor descriptions of them from above. Wording matters: OpenAI's "brushland or shrubland" finds 25% of HerbaceousVegetation, ours 0.5%.
+- Checked by eye (Arnav, 12 tiles, `findings/zero_shot_disagreements.png`): six River tiles called AnnualCrop or Industrial look like rivers, so the label is right and zero-shot is wrong. The Pasture tiles look like ordinary green fields, with near-tied scores, and the PermanentCrop tiles like brown field patchworks.
+- Zero-shot compares tiles with sentences, never with other tiles, so the same-place effect cannot inflate it.
+
+**Check against the CLIP paper: failed our pre-set margin, then traced to probable image-preparation differences.** The paper reports 49.4% for ViT-B/32 (Radford et al. 2021, arXiv 2103.00020, Table 11; 5,000 test tiles). We got 46.2% with OpenAI's prompts; our margin was 3 points. Our code does reproduce open_clip's published 50.44%: it scores 50.43% on their copies of 5,400 test tiles, but 45.7% on our JPGs of the same tiles (matched by their pixels, so a few may be wrong). We could not test the paper's own 5,000 tiles.
+
+All numbers: `findings/zero_shot_accuracy.csv` and `findings/zero_shot_confusion.csv`.
+
+### CLIP is sensitive to small image changes (drafted by Claude, reviewed by Arnav)
+Saving tiles again as quality-75 JPEG changes pixels by under 3 brightness levels out of 255 on average, yet zero-shot with OpenAI's prompts falls from 45.7% to 30.7% on those 5,400 test tiles. On 5,400 random tiles (`fragility.py`), neighbour scores changed like this:
+
+| Same-class neighbours | Original | JPEG 95 | JPEG 75 |
+|---|---|---|---|
+| CLIP, all tiles re-saved | 81.6% | 77.7% | 73.3% |
+| CLIP, only the query re-saved | 86.2% | 79.9% | 64.6% |
+| Colour histogram, all tiles re-saved | 58.2% | 58.7% | 59.2% |
+| Colour histogram, only the query re-saved | 68.3% | 67.2% | 65.4% |
+
+CLIP has the better neighbours on clean tiles, but the colour histogram is more robust. Our main results are unaffected, because all 27,000 tiles come from the same files and were processed in the same way.
+
+What it looks like (Arnav's own observation, `findings/fragility_examples.png`): no visible difference at JPEG 95; slight blur and blockiness at JPEG 75, clearest in the Residential tile.
+
+Limitations: we tested JPEG only here, and the "all re-saved" rows search 5,400 tiles instead of 27,000, so compare across a row, not between rows. All features: `findings/fragility.csv`.
+
 ### Grids
 - The spiral moves cell by cell; the clipped Hilbert curve jumps on a 6×9 grid (bottom row).
 - A CLIP walk keeps scene types together; a colour walk keeps colour bands but mixes content. Both get messy at the end (the last tiles are whatever is left).
