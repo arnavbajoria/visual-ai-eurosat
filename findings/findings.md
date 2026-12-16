@@ -28,6 +28,7 @@ Table: `findings/same_place_effect.csv`.
 - Highway tiles where the road is a thin line in a tile that is mostly fields (e.g. ES11057).
 - Colour histograms match Highway to Residential by colour while ignoring layout (e.g. ES10486).
 - Dark water and dark forest were hard for us to tell apart by eye: ES24712 and ES26896 are SeaLake tiles whose 10 CLIP neighbours are all Forest; ES05001 (Forest) is a dark blue-green tile we could not distinguish from water.
+- In false colour (near-infrared shown as red) the difference is clear in our example tiles: the forest is red and the lake stays dark, while growing fields turn red and bare strips pale green (`findings/false_colour_examples.png`; Arnav's own observation, confirmed 16 Dec 2026).
 - Brown, dry-looking PermanentCrop / HerbaceousVegetation tiles get confused (we tested whether this is a dry southern Europe effect: not supported, see "Region test" below).
 
 ### Maps (suggest structure; they do not prove it)
