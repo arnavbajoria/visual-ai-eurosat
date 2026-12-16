@@ -27,14 +27,16 @@ ORDERING_HELP = ("original | random | query (most similar to the query tile firs
 
 # ---------------------------------------------------------------- event handlers
 
-def build(n, subset, classes, seed, ordering, scan, feature, w, query, text, layout_method, rows, cols, tile):
+def build(n, subset, classes, seed, ordering, scan, feature, w, query, text, layout_method, rows, cols, tile,
+          colours="rgb"):
     """Build the grid from the controls. Returns the image, a summary and the grid (kept in gr.State)."""
     try:
         result = core.make_grid(
             n=int(n) if n else None, subset=subset, classes=classes or None, seed=int(seed or 0),
             ordering=ordering, feature=feature, w=w if feature == "hybrid" else None,
             query=query or None, text=text or None, layout_method=layout_method, scan=scan,
-            rows=int(rows) if rows else None, cols=int(cols) if cols else None, tile=int(tile))
+            rows=int(rows) if rows else None, cols=int(cols) if cols else None, tile=int(tile),
+            colours=colours)
     except core.GridOptionError as e:
         gr.Warning(str(e))                       # keep the previous grid instead of blanking it
         return gr.skip(), gr.skip(), gr.skip()
@@ -46,26 +48,24 @@ def build(n, subset, classes, seed, ordering, scan, feature, w, query, text, lay
     return result.image, "  \n".join(lines), state
 
 
-def show_tile(state, i, feature, w):
+def show_tile(state, i, feature, w, colours="rgb", far=False):
     """Outputs for the chosen-tile panel: grid with outlines, big tile, details, neighbour gallery."""
-    nbs = core.neighbours(i, feature, w)
+    nbs = core.neighbours(i, feature, w, far=far)
     d = core.tile_details(i)
     same = sum(nb["same_class"] for nb in nbs)
     details = (f"### {d['id']}  ({d['class']})\n"
                + "\n".join(f"- **{k}**: {v}" for k, v in d.items() if k not in ("id", "class"))
-               + f"\n\n**{same} of {len(nbs)}** nearest neighbours ({feature}) are also {d['class']}."
+               + f"\n\n**{same} of {len(nbs)}** nearest neighbours ({feature}{f', none within {core.FAR_KM} km' if far else ''}) "
+                 f"are also {d['class']}."
                + (f"\n\nHybrid scores (w = {w:.2f}) are z-scores: how many standard deviations a tile "
                   "is above the average tile, so they can exceed 1." if feature == "hybrid" else ""))
-    gallery = [(core.tile_picture(nb["index"], 128), f"{nb['rank']}  ·  {nb['similarity']:.3f}") for nb in nbs]
-    details += ("\n\n| # | id | class | similarity |\n|---|---|---|---|\n"
-                + "\n".join(f"| {nb['rank']} | {nb['id']} | {nb['class']}{'' if nb['same_class'] else ' ✗'} "
-                            f"| {nb['similarity']:.3f} |" for nb in nbs)
-                + "\n\n✗ = different class from the chosen tile")
+    gallery = [(core.tile_picture(nb["index"], 128, colours), f"{nb['rank']}  ·  {nb['similarity']:.3f}") for nb in nbs]
+    details += "\n\n" + core.neighbour_table(nbs)
     grid_img = None
     if state:
         grid_img = core.draw(state["grid"], state["tile"], state["gap"], chosen=i,
-                             neighbour_tiles=[nb["index"] for nb in nbs])
-    return grid_img, core.tile_picture(i), details, gallery, i
+                             neighbour_tiles=[nb["index"] for nb in nbs], colours=colours)
+    return grid_img, core.tile_picture(i, colours=colours), details, gallery, i
 
 
 def keep_panel(message):
@@ -75,7 +75,7 @@ def keep_panel(message):
     return tuple(gr.skip() for _ in range(5))
 
 
-def on_grid_click(state, feature, w, evt: gr.SelectData):
+def on_grid_click(state, feature, w, evt: gr.SelectData, colours="rgb", far=False):
     """A click on the grid image: evt.index is [x, y] in the image's own pixels (Gradio 6).
     The raw click is printed to the server log so the pixel -> tile mapping can be checked."""
     if not state or evt.index is None:
@@ -88,21 +88,23 @@ def on_grid_click(state, feature, w, evt: gr.SelectData):
           f"offset in cell ({x % step}, {y % step}) -> tile {i}", flush=True)
     if i is None:
         return keep_panel("That click landed on a gap between tiles or an empty cell; the grid is unchanged.")
-    return show_tile(state, i, feature, w)
+    return show_tile(state, i, feature, w, colours, far)
 
 
-def on_tile_id(state, value, feature, w):
+def on_tile_id(state, value, feature, w, colours="rgb", far=False):
     try:
         i = core.resolve_tile(value)
     except core.GridOptionError as e:
         return keep_panel(str(e))
-    return show_tile(state, i, feature, w)
+    return show_tile(state, i, feature, w, colours, far)
 
 
-def on_neighbour_feature(state, chosen, feature, w):
+def on_panel_option(state, chosen, feature, w, colours="rgb", far=False):
+    """Another neighbour feature, the 100 km switch or other colours: redraw, nothing moves."""
     if chosen is None:
-        return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
-    return show_tile(state, chosen, feature, w)
+        grid_img = core.draw(state["grid"], state["tile"], state["gap"], colours=colours) if state else gr.skip()
+        return grid_img, gr.skip(), gr.skip(), gr.skip(), gr.skip()
+    return show_tile(state, chosen, feature, w, colours, far)
 
 
 # ---------------------------------------------------------------- layout
@@ -139,6 +141,10 @@ with gr.Blocks(title="EuroSAT Visual Explorer") as demo:
                     tile = gr.Slider(16, 64, value=32, step=8, label="Tile size (px)")
                     layout_method = gr.Radio(core.LAYOUT_METHODS, value="umap", label="Map for ordering 'layout'")
                 go = gr.Button("Build grid", variant="primary")
+                colours = gr.Radio([("True colour", "rgb"), ("False colour (plants look red)", "false")], value="rgb",
+                                   label="Show tiles in", visible=core.HAS_FALSE_COLOUR)
+                if not core.MS_COMPLETE:
+                    gr.Markdown(f"*{core.MS_NOTE}*")
             with gr.Column(scale=3):
                 grid_img = gr.Image(type="pil", format="png", label="Grid (click a tile)", interactive=False,
                                     buttons=["download", "fullscreen"], height=700)
@@ -154,7 +160,9 @@ with gr.Blocks(title="EuroSAT Visual Explorer") as demo:
                     tile_id = gr.Textbox(label="Or type a tile id", placeholder="ES11865", scale=3)
                     show = gr.Button("Show", scale=1)
                 nb_feature = gr.Dropdown(core.FEATURE_CHOICES, value="clip", label="Neighbours by",
-                                         info="7 cached features; hybrid is computed live (uses w)")
+                                         info="hybrid uses the weight w")
+                far = gr.Checkbox(label=f"Ignore tiles within {core.FAR_KM} km", visible=core.HAS_LOCATIONS,
+                                  info="nearby tiles may share the same satellite image, light and season")
             with gr.Column(scale=2, min_width=340):
                 details = gr.Markdown("Click a tile in the grid, or type an id.")
             with gr.Column(scale=3):
@@ -171,14 +179,17 @@ with gr.Blocks(title="EuroSAT Visual Explorer") as demo:
         gr.Markdown(core.findings_text())
 
     # ---- events
-    controls = [n, subset, classes, seed, ordering, scan, feature, w, query, text, layout_method, rows, cols, tile]
+    controls = [n, subset, classes, seed, ordering, scan, feature, w, query, text, layout_method, rows, cols, tile,
+                colours]
     panel = [grid_img, big, details, gallery, chosen_state]
     go.click(build, controls, [grid_img, info, grid_state], api_name="build_grid")
     feature.change(lambda f: gr.Slider(visible=f == "hybrid"), feature, w)
-    grid_img.select(on_grid_click, [grid_state, nb_feature, w], panel)
-    show.click(on_tile_id, [grid_state, tile_id, nb_feature, w], panel)
-    tile_id.submit(on_tile_id, [grid_state, tile_id, nb_feature, w], panel)
-    nb_feature.change(on_neighbour_feature, [grid_state, chosen_state, nb_feature, w], panel)
+    options = [nb_feature, w, colours, far]
+    grid_img.select(on_grid_click, [grid_state, *options], panel)
+    show.click(on_tile_id, [grid_state, tile_id, *options], panel)
+    tile_id.submit(on_tile_id, [grid_state, tile_id, *options], panel)
+    for control in (nb_feature, colours, far):
+        control.change(on_panel_option, [grid_state, chosen_state, *options], panel)
     demo.load(build, controls, [grid_img, info, grid_state])
 
 

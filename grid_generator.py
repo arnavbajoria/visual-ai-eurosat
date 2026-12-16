@@ -22,8 +22,9 @@ import functools
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+from scipy.spatial.distance import cdist
 
-from config import CLASSES, FEATURES, OUTPUT_DIR, THUMBS_NPY
+from config import ALL_FEATURES, CLASSES, FALSE_THUMBS_NPY, OUTPUT_DIR, THUMBS_NPY
 from extract_features import load_feature, load_metadata, load_rgb
 
 GRID_DIR = OUTPUT_DIR / "grids"
@@ -47,7 +48,14 @@ def _features(name):
 
 @functools.cache
 def _thumbs():
-    return np.load(THUMBS_NPY)                            # 27000 x 32 x 32 x 3, row i = tile i
+    # 27000 x 32 x 32 x 3, row i = tile i. mmap_mode: read a tile from disk when it is needed,
+    # instead of holding the whole 79 MB file in memory
+    return np.load(THUMBS_NPY, mmap_mode="r")
+
+
+@functools.cache
+def _false_thumbs():
+    return np.load(FALSE_THUMBS_NPY, mmap_mode="r")       # false colour; made by multispectral.py
 
 
 # ---------------------------------------------------------------- subsets
@@ -97,7 +105,7 @@ def zscore(s, rows, cols):
 def similarity(rows, cols, feature="clip", w=0.5):
     """Similarity between tiles `rows` and tiles `cols`, shape (len(rows), len(cols)); bigger = more similar.
       cosine features: dot product of unit-length vectors = cosine similarity
-      avg_rgb:         minus the straight-line (euclidean) distance
+      avg_rgb, ms_stats: minus the straight-line (euclidean) distance
       "hybrid":        w * z(colour-histogram cosine) + (1 - w) * z(CLIP cosine)   (idea: Coding Demo 07)
     The hybrid z-scores each similarity over the tiles being compared before mixing. Raw CLIP
     cosines sit in a narrow high range while histogram cosines spread much wider, so without this
@@ -110,9 +118,10 @@ def similarity(rows, cols, feature="clip", w=0.5):
                 + (1 - w) * zscore(similarity(rows, cols, "clip"), rows, cols))
     f = _features(feature)
     a, b = f[rows].astype(np.float64), f[cols].astype(np.float64)
-    if FEATURES[feature]["metric"] == "cosine":
+    if ALL_FEATURES[feature]["metric"] == "cosine":
         return a @ b.T
-    return -np.linalg.norm(a[:, None, :] - b[None, :, :], axis=2)
+    distance = cdist(a, b)     # one number per pair: 50 MB for 2,500 x 2,500 tiles, whatever the feature size
+    return np.negative(distance, out=distance)            # flip the sign in place, without a second copy
 
 
 @functools.cache
@@ -361,19 +370,32 @@ def build_grid(subset, rows, cols, ordering="original", scan="raster", feature="
 
 # ---------------------------------------------------------------- drawing
 
-def tile_image(t, size=32):
-    """One tile as a Pillow image: the cached 32 px thumbnail, or the 64 px original resized."""
+def false_colour_64(t):
+    """One tile in false colour (near-infrared, red, green shown as red, green, blue) at 64 px, from
+    its 13-band file; if that file has been deleted, the cached 32 px thumbnail enlarged."""
+    import multispectral as ms
+    path = ms.ms_path(_meta().loc[t])
+    if path.exists():
+        return Image.fromarray(ms.false_colour(ms.read_tile(path)[0]))
+    return Image.fromarray(np.array(_false_thumbs()[t])).resize((64, 64), Image.NEAREST)
+
+
+def tile_image(t, size=32, colours="rgb"):
+    """One tile as a Pillow image: the cached 32 px thumbnail, or the 64 px original resized.
+    colours: "rgb" (as the eye sees it) or "false" (needs the optional 13-band data)."""
     if size == 32:
-        return Image.fromarray(_thumbs()[t])
-    img = Image.fromarray(load_rgb(_meta().loc[t, "path"]))
+        return Image.fromarray(np.array((_false_thumbs() if colours == "false" else _thumbs())[t]))
+    img = false_colour_64(t) if colours == "false" else Image.fromarray(load_rgb(_meta().loc[t, "path"]))
     if size == 64:
         return img
     return img.resize((size, size), Image.NEAREST if size > 64 else Image.LANCZOS)
 
 
-def render_grid(grid, tile=32, gap=1, background=(255, 255, 255), highlight=None, border=2):
+def render_grid(grid, tile=32, gap=1, background=(255, 255, 255), highlight=None, border=2,
+                colours="rgb"):
     """Draw a grid of tile indices as ONE Pillow canvas, with no text (Demo 06 rule for mosaics).
-    highlight: optional {tile_index: (r, g, b)} - those tiles get a coloured border (for the apps)."""
+    highlight: optional {tile_index: (r, g, b)} - those tiles get a coloured border (for the apps).
+    colours: "rgb" or "false"; only the pictures change, never the arrangement."""
     rows, cols = grid.shape
     step = tile + gap
     canvas = Image.new("RGB", (cols * step - gap, rows * step - gap), background)
@@ -382,7 +404,7 @@ def render_grid(grid, tile=32, gap=1, background=(255, 255, 255), highlight=None
         if t < 0:
             continue
         x, y = c * step, r * step
-        canvas.paste(tile_image(int(t), tile), (x, y))
+        canvas.paste(tile_image(int(t), tile, colours), (x, y))
         if highlight and int(t) in highlight:
             draw.rectangle([x, y, x + tile - 1, y + tile - 1], outline=highlight[int(t)], width=border)
     return canvas

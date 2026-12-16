@@ -7,7 +7,9 @@ Front ends only draw controls and show results; everything they need comes from 
     tile_at(...)         which tile is under a click at pixel (x, y) of the grid image
     resolve_tile(...)    'ES21560', 'es21560' or '21559' -> tile index 21559
     tile_details(...)    metadata of one tile
-    neighbours(...)      the 10 most similar tiles: cached for the 7 features, computed live for hybrid
+    neighbours(...)      the 10 most similar tiles: cached for single features, live for hybrid and the 100 km switch
+NDVI, the 13-band feature and false colour need an optional 2 GB download (multispectral.py). Without it
+they are left out of FEATURE_CHOICES and COLOUR_CHOICES, and everything else works.
 Design like Coding Demos 05-07: one core module, thin front ends.
 """
 
@@ -20,10 +22,24 @@ from pathlib import Path
 import numpy as np
 
 import grid_generator as gg
-from config import CLASSES, FEATURES
+from config import CLASSES, FALSE_THUMBS_NPY, FEATURE_DIR, FEATURES, LOCATIONS_CSV, MS_FEATURES
+from extract_features import read_manifest
 from visual_analysis import get_neighbours
 
-FEATURE_CHOICES = list(FEATURES) + ["hybrid"]
+
+def _has_feature(name):
+    return (FEATURE_DIR / f"{name}.npy").exists() and name in read_manifest()
+
+
+EXTRA_FEATURES = [name for name in MS_FEATURES if _has_feature(name)]     # [] without the 13-band data
+HAS_FALSE_COLOUR = FALSE_THUMBS_NPY.exists()
+HAS_LOCATIONS = LOCATIONS_CSV.exists()
+FEATURE_CHOICES = list(FEATURES) + EXTRA_FEATURES + ["hybrid"]
+COLOUR_CHOICES = ["rgb", "false"] if HAS_FALSE_COLOUR else ["rgb"]
+MS_COMPLETE = HAS_FALSE_COLOUR and len(EXTRA_FEATURES) == len(MS_FEATURES)
+MS_NOTE = ("NDVI, the 13-band feature and false colour need the optional 13-band data (2 GB): "
+           "follow the steps at the top of multispectral.py, then restart.")
+FAR_KM = 100                                             # the "ignore nearby tiles" switch
 SUBSETS = ["stratified", "random", "first", "top"]
 LAYOUT_METHODS = ["umap", "pca"]
 K = 10                                                   # neighbours shown for a chosen tile
@@ -38,6 +54,20 @@ class GridOptionError(ValueError):
 
 
 # ---------------------------------------------------------------- small helpers
+
+def check_feature(feature):
+    if feature in MS_FEATURES and feature not in FEATURE_CHOICES:
+        raise GridOptionError(f"feature {feature} is not available. {MS_NOTE}")
+    if feature not in FEATURE_CHOICES:
+        raise GridOptionError(f"unknown feature '{feature}'; choose from {', '.join(FEATURE_CHOICES)}")
+
+
+def check_colours(colours):
+    if colours == "false" and not HAS_FALSE_COLOUR:
+        raise GridOptionError(f"false colour is not available. {MS_NOTE}")
+    if colours not in ("rgb", "false"):
+        raise GridOptionError(f"unknown colours '{colours}'; choose rgb or false")
+
 
 def resolve_tile(value):
     """Turn 'ES21560', 'es21560' or '21559' into a tile index."""
@@ -95,11 +125,12 @@ class GridResult:
     seconds: float = 0.0
     tile: int = 32
     gap: int = 1
+    colours: str = "rgb"
 
 
 def make_grid(n=None, subset="stratified", classes=None, seed=0, ordering="original", feature="clip",
               w=None, query=None, text=None, layout_method="umap", scan="raster", rows=None, cols=None,
-              tile=32, gap=1):
+              tile=32, gap=1, colours="rgb"):
     """Check the options, build the grid and draw it. Raises GridOptionError with one clear
     sentence if an option is wrong. `query` may be an id ('ES21560'), an index, or None.
     n defaults to 400 (in top mode with both rows and cols: rows x cols)."""
@@ -116,8 +147,8 @@ def make_grid(n=None, subset="stratified", classes=None, seed=0, ordering="origi
         raise GridOptionError(f"unknown ordering '{ordering}'; choose from {', '.join(gg.ORDERINGS)}")
     if scan not in gg.SCANS:
         raise GridOptionError(f"unknown scan '{scan}'; choose from {', '.join(gg.SCANS)}")
-    if feature not in FEATURE_CHOICES:
-        raise GridOptionError(f"unknown feature '{feature}'; choose from {', '.join(FEATURE_CHOICES)}")
+    check_feature(feature)
+    check_colours(colours)
     if layout_method not in LAYOUT_METHODS:
         raise GridOptionError(f"unknown layout method '{layout_method}'; choose umap or pca")
     if n is not None and n < 1:
@@ -190,17 +221,17 @@ def make_grid(n=None, subset="stratified", classes=None, seed=0, ordering="origi
         summary = (f"{len(chosen)} tiles ({subset}, seed {seed}), ordering {ordering}, {how}, "
                    f"grid {rows} x {cols}")
         classes_line = ""
-    image = gg.render_grid(grid, tile=tile, gap=gap)
-    return GridResult(grid, image, summary, notes, classes_line, time.time() - start, tile, gap)
+    image = gg.render_grid(grid, tile=tile, gap=gap, colours=colours)
+    return GridResult(grid, image, summary, notes, classes_line, time.time() - start, tile, gap, colours)
 
 
-def draw(grid, tile=32, gap=1, chosen=None, neighbour_tiles=()):
+def draw(grid, tile=32, gap=1, chosen=None, neighbour_tiles=(), colours="rgb"):
     """Draw a grid; outline the chosen tile and any of its neighbours that are in the grid."""
     highlight = {int(t): NEIGHBOUR_COLOUR for t in neighbour_tiles}
     if chosen is not None:
         highlight[int(chosen)] = CHOSEN_COLOUR
     return gg.render_grid(grid, tile=tile, gap=gap, highlight=highlight or None,
-                          border=max(2, tile // 12))
+                          border=max(2, tile // 12), colours=colours)
 
 
 def tile_at(grid, x, y, tile=32, gap=1):
@@ -218,13 +249,32 @@ def tile_at(grid, x, y, tile=32, gap=1):
 
 # ---------------------------------------------------------------- one tile and its neighbours
 
+@functools.cache
+def _places():
+    """Latitude and longitude of every tile, and the same places as points on a ball (geography.py)."""
+    from geography import load_locations, unit_vectors
+    table = load_locations()
+    return table, unit_vectors(table["lat"], table["lon"])
+
+
+def distance_km(i):
+    """Ground distance from tile i to every tile, in km."""
+    from geography import EARTH_KM
+    _, xyz = _places()
+    return EARTH_KM * np.arccos(np.clip(xyz @ xyz[int(i)], -1, 1))
+
+
 def tile_details(i):
     """Metadata of tile i as a plain dict."""
     row = gg._meta().loc[int(i)]
-    return {"id": row["id"], "index": int(row["index"]), "class": row["class"], "file": row["file"],
+    details = {"id": row["id"], "index": int(row["index"]), "class": row["class"], "file": row["file"],
             "size": f"{row['width']} x {row['height']} px",
             "mean RGB": f"{row['mean_r']:.0f}, {row['mean_g']:.0f}, {row['mean_b']:.0f}",
             "brightness": round(float(row["brightness"]), 1), "contrast": round(float(row["contrast"]), 1)}
+    if HAS_LOCATIONS:
+        lat, lon = _places()[0].loc[int(i), ["lat", "lon"]]
+        details["location"] = f"{abs(lat):.2f}° {'N' if lat >= 0 else 'S'}, {abs(lon):.2f}° {'E' if lon >= 0 else 'W'}"
+    return details
 
 
 @functools.cache
@@ -233,32 +283,48 @@ def _cached_neighbours(feature):
     return idx, sim
 
 
-def neighbours(i, feature="clip", w=0.5, k=K):
+def neighbours(i, feature="clip", w=0.5, k=K, far=False):
     """The k most similar tiles to tile i (not counting itself), most similar first, as a list of
-    dicts (rank, index, id, class, same_class, similarity). The 7 single features come from the
+    dicts (rank, index, id, class, same_class, similarity, km). Single features come from the
     neighbour cache (cache/neighbours/); hybrid is computed live (about 0.02 s against all tiles).
-    Similarity: cosine, or minus the euclidean distance for avg_rgb. Relative, not probabilities."""
+    far=True leaves out tiles within FAR_KM of tile i (the same-place effect, geography.py); also live.
+    Similarity: cosine, or minus the euclidean distance for avg_rgb and ms_stats. Not probabilities."""
     i = int(i)
-    if feature == "hybrid":
-        s = gg.similarity([i], np.arange(len(gg._meta())), "hybrid", w)[0]
+    check_feature(feature)
+    if far and not HAS_LOCATIONS:
+        raise GridOptionError("ignoring nearby tiles needs locations.csv")
+    km = distance_km(i) if HAS_LOCATIONS else None
+    if feature == "hybrid" or far:
+        s = gg.similarity([i], np.arange(len(gg._meta())), feature, w)[0]
         s[i] = -np.inf
+        if far:
+            s[km < FAR_KM] = -np.inf
         idx = np.argsort(-s, kind="stable")[:k]
         sim = s[idx]
-    elif feature in FEATURES:
+    else:
         all_idx, all_sim = _cached_neighbours(feature)
         idx, sim = all_idx[i][:k], all_sim[i][:k]
-    else:
-        raise GridOptionError(f"unknown feature '{feature}'; choose from {', '.join(FEATURE_CHOICES)}")
     meta = gg._meta()
     own = meta.loc[i, "class"]
     return [{"rank": r + 1, "index": int(t), "id": meta.loc[t, "id"], "class": meta.loc[t, "class"],
-             "same_class": meta.loc[t, "class"] == own, "similarity": round(float(v), 4)}
+             "same_class": meta.loc[t, "class"] == own, "similarity": round(float(v), 4),
+             "km": None if km is None else round(float(km[t]))}
             for r, (t, v) in enumerate(zip(idx, sim))]
 
 
-def tile_picture(i, size=192):
+def neighbour_table(nbs):
+    """The neighbours as a Markdown table, used by both apps."""
+    lines = ["| # | id | class | similarity | km away |", "|---|---|---|---|---|"]
+    for nb in nbs:
+        km = "?" if nb["km"] is None else f"{nb['km']:,}"
+        lines.append(f"| {nb['rank']} | {nb['id']} | {nb['class']}{'' if nb['same_class'] else ' ✗'} "
+                     f"| {nb['similarity']:.3f} | {km} |")
+    return "\n".join(lines) + "\n\n✗ = different class from the chosen tile"
+
+
+def tile_picture(i, size=192, colours="rgb"):
     """One tile enlarged (nearest-neighbour, so pixels stay sharp) for the detail panel."""
-    return gg.tile_image(int(i), 64).resize((size, size), resample=0)
+    return gg.tile_image(int(i), 64, colours).resize((size, size), resample=0)
 
 
 def map_figures():

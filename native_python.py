@@ -21,8 +21,9 @@ from pathlib import Path
 
 import grid_generator as gg
 import visual_ai_core as core
+from config import ALL_FEATURES
 
-FEATURE_CHOICES = core.FEATURE_CHOICES
+FEATURE_CHOICES = [*ALL_FEATURES, "hybrid"]      # the core explains if one needs the optional data
 EXAMPLES = """examples:
   python native_python.py --ordering random --scan raster
   python native_python.py --ordering query --query ES21560 --scan spiral
@@ -66,7 +67,7 @@ def build_parser():
                         "layout (2D map snapped to the grid; ignores --scan). Default original")
     o.add_argument("--feature", choices=FEATURE_CHOICES, default="clip",
                    help="similarity used by query and walk (default clip); hybrid mixes colour "
-                        "histogram and CLIP, see --w")
+                        "histogram and CLIP, see --w; ndvi_hist and ms_stats need the optional 13-band data")
     o.add_argument("--w", type=float, default=None,
                    help="hybrid weight 0..1: 1 = colour only, 0 = CLIP only (default 0.5)")
     o.add_argument("--query", default=None,
@@ -86,6 +87,9 @@ def build_parser():
     out = p.add_argument_group("output")
     out.add_argument("--tile", type=int, default=32, help="tile size in pixels (default 32)")
     out.add_argument("--gap", type=int, default=1, help="gap between tiles in pixels (default 1)")
+    out.add_argument("--colours", choices=["rgb", "false"], default="rgb",
+                     help="false = near-infrared, red, green shown as red, green, blue, so plants look red "
+                          "(needs the optional 13-band data; default rgb)")
     out.add_argument("--out", default=None,
                      help="output image .png/.jpg (default outputs/grids/cli_<ordering>_<scan>.png; layout: cli_layout_<method>.png)")
     return p
@@ -108,7 +112,8 @@ def main(argv=None):
         result = core.make_grid(n=args.n, subset=args.subset, classes=classes, seed=args.seed,
                                 ordering=args.ordering, feature=args.feature, w=args.w,
                                 query=args.query, text=args.text, layout_method=args.layout_method,
-                                scan=args.scan, rows=args.rows, cols=args.cols, tile=args.tile, gap=args.gap)
+                                scan=args.scan, rows=args.rows, cols=args.cols, tile=args.tile, gap=args.gap,
+                                colours=args.colours)
     except core.GridOptionError as e:
         parser.error(str(e))
     for note in result.notes:

@@ -98,6 +98,13 @@ with st.sidebar:
     w = None
     if feature == "hybrid":
         w = st.slider("Hybrid weight w (1 = colour only, 0 = CLIP only)", 0.0, 1.0, 0.5, 0.05)
+    colours = "rgb"
+    if core.HAS_FALSE_COLOUR:
+        colours = st.radio("Show tiles in", core.COLOUR_CHOICES, horizontal=True,
+                           format_func={"rgb": "True colour", "false": "False colour"}.get,
+                           help="false colour shows near-infrared as red, so plants look red and water dark")
+    if not core.MS_COMPLETE:
+        st.caption(core.MS_NOTE)
     query = st.text_input("Query / start tile (id or index)", "ES21560")
     text = st.text_input("Text query (CLIP)", "", placeholder="e.g. a river",
                          help='sent to CLIP as "a satellite photo of ..."')
@@ -133,7 +140,10 @@ with tab_grid:
         if st.session_state.get("typed_error"):
             st.error(st.session_state["typed_error"])
         nb_feature = st.selectbox("Neighbours by", core.FEATURE_CHOICES, index=core.FEATURE_CHOICES.index("clip"),
-                                  help="7 cached features; hybrid is computed live (uses w)")
+                                  help="hybrid uses the weight w")
+        far = core.HAS_LOCATIONS and st.checkbox(
+            f"Ignore tiles within {core.FAR_KM} km",
+            help="nearby tiles may share the same satellite image, light and season")
         nb_w = w if w is not None else 0.5
 
     # which tile is chosen: whichever happened last, a NEW click or a typed id (see use_typed_id)
@@ -143,10 +153,11 @@ with tab_grid:
         st.session_state["chosen"] = pick
     st.session_state["last_pick"] = pick
     chosen = st.session_state.get("chosen")
-    nbs = core.neighbours(chosen, nb_feature, nb_w) if chosen is not None else []
+    nbs = core.neighbours(chosen, nb_feature, nb_w, far=far) if chosen is not None else []
 
     with left:
-        image = core.draw(grid, int(tile), 1, chosen=chosen, neighbour_tiles=[nb["index"] for nb in nbs])
+        image = core.draw(grid, int(tile), 1, chosen=chosen, neighbour_tiles=[nb["index"] for nb in nbs],
+                          colours=colours)
         st.altair_chart(clickable_grid(image, grid, int(tile), 1), on_select="rerun", selection_mode="pick",
                         key="grid", width="content", theme=None)   # theme=None: no Streamlit restyling
         st.markdown(f"**{summary}** ({seconds:.2f} s to build; cached afterwards)")
@@ -163,21 +174,19 @@ with tab_grid:
         else:
             d = core.tile_details(chosen)
             a, b = st.columns([1, 1])
-            a.image(core.tile_picture(chosen), caption=f"{d['id']} ({d['class']})", width=192)
+            a.image(core.tile_picture(chosen, colours=colours), caption=f"{d['id']} ({d['class']})", width=192)
             b.markdown("\n".join(f"- **{k}**: {v}" for k, v in d.items() if k not in ("id", "class")))
             same = sum(nb["same_class"] for nb in nbs)
-            st.markdown(f"**{same} of {len(nbs)}** nearest neighbours ({nb_feature}) are also {d['class']}.")
+            st.markdown(f"**{same} of {len(nbs)}** nearest neighbours ({nb_feature}"
+                        f"{f', none within {core.FAR_KM} km' if far else ''}) are also {d['class']}.")
             if nb_feature == "hybrid":
                 st.caption(f"Hybrid scores (w = {nb_w:.2f}) are z-scores: how many standard deviations a tile "
                            "is above the average tile, so they can exceed 1.")
             for start in (0, 5):
                 for col, nb in zip(st.columns(5), nbs[start:start + 5]):
-                    col.image(core.tile_picture(nb["index"], 96),
+                    col.image(core.tile_picture(nb["index"], 96, colours),
                               caption=f"{nb['rank']} · {nb['similarity']:.3f}", width="stretch")
-            st.markdown("| # | id | class | similarity |\n|---|---|---|---|\n"
-                        + "\n".join(f"| {nb['rank']} | {nb['id']} | {nb['class']}"
-                                    f"{'' if nb['same_class'] else ' ✗'} | {nb['similarity']:.3f} |" for nb in nbs)
-                        + "\n\n✗ = different class from the chosen tile")
+            st.markdown(core.neighbour_table(nbs))
 
 # ---------------------------------------------------------------- maps and findings
 with tab_maps:
