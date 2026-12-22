@@ -88,7 +88,7 @@ If `curl` fails, download `EuroSAT_MS.zip` by hand from https://zenodo.org/recor
 | `zero_shot.py`, `fragility.py` | yes | yes |
 | Tile locations and the "Ignore tiles within 100 km" switch | yes (`locations.csv` is in this repository) | yes |
 | `ndvi_hist` and `ms_stats` features, false colour | no (the apps hide them and say why) | yes |
-| `geography.py`, `report_figures.py` | no (they need all nine features; they stop with "'ndvi_hist' is not in the feature cache", which here means: run `multispectral.py`, not `extract_features.py`) | yes |
+| `geography.py`, `report_figures.py` | no (they need all nine features; they stop with "'ndvi_hist' is not in the feature cache. Run:  python multispectral.py") | yes |
 
 ## Running it
 

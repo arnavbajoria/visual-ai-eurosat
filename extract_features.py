@@ -36,7 +36,7 @@ import pandas as pd
 from PIL import Image
 
 from config import (ALL_FEATURES, CLIP_MODEL, CLIP_PRETRAINED, FEATURE_DIR, FEATURE_VERSION,
-                    FEATURES, MANIFEST_JSON, METADATA_CSV, PROJECT_DIR)
+                    FEATURES, MANIFEST_JSON, METADATA_CSV, PROJECT_DIR, script_that_builds)
 
 
 # ---------------------------------------------------------------- loading
@@ -250,7 +250,7 @@ def load_feature(name):
     """Used by later scripts and the apps: returns the cached array for one feature."""
     path = FEATURE_DIR / f"{name}.npy"
     if not path.exists():
-        raise FileNotFoundError(f"{path} missing. Run:  python extract_features.py")
+        raise FileNotFoundError(f"{path} missing. Run:  python {script_that_builds(name)}")
     return np.load(path)
 
 

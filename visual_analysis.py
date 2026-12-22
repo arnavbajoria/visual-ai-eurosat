@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
-from config import ALL_FEATURES, CACHE_DIR, CLASSES, FEATURES, OUTPUT_DIR
+from config import ALL_FEATURES, CACHE_DIR, CLASSES, FEATURES, OUTPUT_DIR, script_that_builds
 from extract_features import (hist_concat, hist_joint, l2_normalise, load_feature,
                               load_metadata, load_rgb, read_manifest)
 
@@ -110,7 +110,8 @@ def feature_stamp(name):
     ever re-extracted its 'created' time changes, so results built on the old one are stale."""
     entry = read_manifest().get(name)
     if entry is None:
-        raise FileNotFoundError(f"'{name}' is not in the feature cache. Run:  python extract_features.py")
+        raise FileNotFoundError(f"'{name}' is not in the feature cache. "
+                                f"Run:  python {script_that_builds(name)}")
     return {"feature": name, "rows": entry["shape"][0], "fingerprint": entry["fingerprint"],
             "feature_version": entry["version"], "feature_created": entry["created"],
             "analysis_version": ANALYSIS_VERSION}

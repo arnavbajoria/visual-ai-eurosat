@@ -90,4 +90,9 @@ MS_FEATURES = {
 }
 ALL_FEATURES = {**FEATURES, **MS_FEATURES}
 
+
+def script_that_builds(name):
+    """Which script makes a feature: used in "missing from the cache" error messages."""
+    return "multispectral.py" if name in MS_FEATURES else "extract_features.py"
+
 FEATURE_VERSION = 1  # bump if a feature's definition changes, so old caches are rebuilt
