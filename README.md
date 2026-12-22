@@ -2,7 +2,7 @@
 
 An interactive explorer for 27,000 Sentinel-2 satellite tiles: arrange them into grids by similarity, click a tile to see its nearest neighbours, search by text with CLIP, and look at where features agree and disagree with the land-use labels.
 
-- **Student:** Arnav Bajoria, student ID TODO
+- **Student:** Arnav Bajoria, student ID SIASUG20230061
 - **Course:** Visual AI (DATA434/CS434), Prof. Lakshmanan Nataraj, mini project "Visual Intelligence Studio"
 - **Report:** TODO link
 - **Video (about 3 min):** TODO YouTube link
