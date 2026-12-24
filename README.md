@@ -212,7 +212,7 @@ See [`findings/findings.md`](findings/findings.md) (also in both apps, below the
 - **Course material:** Prof. Lakshmanan Nataraj's lectures and Coding Demos 01–07 (scan patterns, greedy walk, hybrid colour + CLIP similarity, text queries, caching and app structure follow the demos).
 - **Aircraft streak explanation:** Heiselberg, H. (2019). Aircraft and Ship Velocity Determination in Sentinel-2 Multispectral Images. *Sensors* 19(13), 2873.
 
-## AI use
+## AI use and collaboration
 
 | Tool | How used | What was checked |
 |---|---|---|
@@ -220,6 +220,8 @@ See [`findings/findings.md`](findings/findings.md) (also in both apps, below the
 | Claude Code | Wrote and tested the analysis, 13-band, geography, zero-shot, grid, CLI and app code; drafted findings and this README; investigated problems (UMAP reproducibility, tie-breaking, CLIP activation); took screenshots | Automated tests (78), comparisons with brute-force and reference implementations, CLIP checked against OpenAI's original package; I used both apps and reviewed every figure and finding |
 
 One error found along the way: CLIP was first loaded with the wrong activation function (GELU instead of QuickGELU), which lowered its scores. It was fixed, verified and every result was rerun (see the report).
+
+**Collaborators:** none; this is individual work.
 
 ## Licence
 
