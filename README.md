@@ -216,7 +216,7 @@ See [`findings/findings.md`](findings/findings.md) (also in both apps, below the
 
 | Tool | How used | What was checked |
 |---|---|---|
-| Claude (claude.ai) | Read the brief and course material with me; chose the dataset; wrote the first versions of `prepare_dataset.py`, `config.py`, `extract_features.py`; explained code; helped draft observations | I ran everything myself, compared class counts to the official figures, spot-checked tiles, and reviewed every observation by looking at the images |
+| Claude (claude.ai) | Read the brief and course material with me; suggested dataset options (Arnav chose EuroSAT); wrote the first versions of `prepare_dataset.py`, `config.py`, `extract_features.py`; explained code; helped draft observations; drafted the report, slides and video script | I ran everything myself, compared class counts to the official figures, spot-checked tiles, and reviewed every observation by looking at the images |
 | Claude Code | Wrote and tested the analysis, 13-band, geography, zero-shot, grid, CLI and app code; drafted findings and this README; investigated problems (UMAP reproducibility, tie-breaking, CLIP activation); took screenshots | Automated tests (78), comparisons with brute-force and reference implementations, CLIP checked against OpenAI's original package; I used both apps and reviewed every figure and finding |
 
 One error found along the way: CLIP was first loaded with the wrong activation function (GELU instead of QuickGELU), which lowered its scores. It was fixed, verified and every result was rerun (see the report).
