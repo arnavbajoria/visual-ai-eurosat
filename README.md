@@ -4,8 +4,8 @@ An interactive explorer for 27,000 Sentinel-2 satellite tiles: arrange them into
 
 - **Student:** Arnav Bajoria, student ID SIASUG20230061
 - **Course:** Visual AI (DATA434/CS434), Prof. Lakshmanan Nataraj, mini project "Visual Intelligence Studio"
-- **Report:** TODO link
-- **Video (about 3 min):** TODO YouTube link
+- **Report:** [Visual_Intelligence_Studio_Report.pdf](report/Visual_Intelligence_Studio_Report.pdf)
+- **Video (about 3 min):** https://youtu.be/N0L_1NHM0xc
 
 ![Gradio app: a tile and its 10 nearest neighbours](docs/screenshots/gradio_click_tile.png)
 
